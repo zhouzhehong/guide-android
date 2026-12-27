@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "app.guide.assistant"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.guide.assistant"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
 
