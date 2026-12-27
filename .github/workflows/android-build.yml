@@ -57,7 +57,20 @@ jobs:
             fi
           done
           KEYSTORE="$RUNNER_TEMP/guide-release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          # GitHub Secrets may contain wrapped lines or pasted whitespace. Normalize
+          # whitespace only; never silently ignore other invalid Base64 characters.
+          KEYSTORE_B64_CLEAN="$RUNNER_TEMP/guide-release.b64"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' > "$KEYSTORE_B64_CLEAN"
+          B64_LENGTH="$(wc -c < "$KEYSTORE_B64_CLEAN" | tr -d '[:space:]')"
+          if (( B64_LENGTH == 0 || B64_LENGTH % 4 != 0 )); then
+            echo "The keystore Secret is empty or its Base64 length is incomplete."
+            exit 1
+          fi
+          if ! base64 --decode "$KEYSTORE_B64_CLEAN" > "$KEYSTORE"; then
+            echo "The keystore Secret is not valid Base64. Re-copy the complete keystore-base64.txt contents."
+            exit 1
+          fi
+          rm -f "$KEYSTORE_B64_CLEAN"
           test -s "$KEYSTORE"
           chmod 600 "$KEYSTORE"
           keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
