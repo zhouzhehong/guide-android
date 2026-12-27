@@ -245,7 +245,7 @@ class GuideAccessibilityService : AccessibilityService() {
                             var softwareBitmap: Bitmap? = null
                             val bytes = try {
                                 wrappedBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
-                                softwareBitmap = wrappedBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                                softwareBitmap = wrappedBitmap?.copy(Bitmap.Config.ARGB_8888, true)
                                 softwareBitmap?.let { bitmap ->
                                     WipingByteArrayOutputStream().use { output ->
                                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
@@ -255,7 +255,10 @@ class GuideAccessibilityService : AccessibilityService() {
                             } catch (_: Exception) {
                                 null
                             } finally {
-                                softwareBitmap?.recycle()
+                                softwareBitmap?.let { bitmap ->
+                                    runCatching { bitmap.eraseColor(android.graphics.Color.TRANSPARENT) }
+                                    bitmap.recycle()
+                                }
                                 wrappedBitmap?.recycle()
                                 hardwareBuffer.close()
                             }

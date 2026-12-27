@@ -136,13 +136,12 @@ class GuideActionDispatcher(context: Context) {
         }
         if (service == null) return "无障碍服务尚未取得连接，请确认服务仍处于开启状态。"
 
-        var snapshot: AccessibilityWindowSnapshot = service?.readActiveWindowSnapshot()
-            ?: return "无障碍服务无法读取当前窗口，请确认目标应用仍在前台。"
+        var snapshot: AccessibilityWindowSnapshot? = service?.readActiveWindowSnapshot()
         if (isConsequentialTask(task)) {
             return "这项请求涉及发送、付款、购买、删除或账号安全操作。指南不会自动提交这类操作，请你在目标应用中亲自确认。"
         }
 
-        var visualFallback = snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+        var visualFallback = snapshot == null || snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
         var visualDescription: String? = null
         if (visualFallback) {
             visualDescription = service?.withEphemeralScreenshot { png ->
@@ -158,9 +157,9 @@ class GuideActionDispatcher(context: Context) {
                 appendLine("用户希望在当前 Android 应用中完成：")
                 appendLine(task)
                 if (!visualFallback) {
-                    appendLine("当前前台应用包名：${snapshot.packageName}")
+                    appendLine("当前前台应用包名：${snapshot?.packageName.orEmpty()}")
                     appendLine("当前无障碍节点树 JSON：")
-                    appendLine(snapshot.toModelJson())
+                    appendLine(snapshot?.toModelJson().orEmpty())
                 } else {
                     appendLine("无障碍节点不可用，以下内容来自本轮临时截图的本地视觉理解：")
                     appendLine(visualDescription.orEmpty())
@@ -207,7 +206,7 @@ class GuideActionDispatcher(context: Context) {
             service = GuideAccessibilityService.current()
             snapshot = service?.readActiveWindowSnapshot()
                 ?: return "操作后无法重新读取当前窗口，已停止。"
-            visualFallback = snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+            visualFallback = snapshot == null || snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
             if (visualFallback) {
                 visualDescription = service?.withEphemeralScreenshot { png ->
                     engine.understandScreenshot(task, png)
