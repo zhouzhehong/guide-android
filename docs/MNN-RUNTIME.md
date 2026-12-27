@@ -1,0 +1,15 @@
+# MNN Android runtime
+
+Guide pins Alibaba MNN source tag 3.6.2 (`7e3c6fb5225d3ccf22807ee641332669df34650d`) as a Git submodule at `third_party/MNN`.
+
+The Android Actions workflow builds the ARM64 LLM runtime using Android NDK 27.2.12479018 and packages `libMNN.so`. Guide then builds a minimal JNI bridge and uses the official MNN Llm API. The official MNN Chat application UI is not imported; Guide owns its Compose interface.
+
+The first integration targets text conversations. It enables the MNN OpenCL backend where available and keeps a native ChatMessages history for multi-turn responses. The model package includes visual assets, but image prompting is not enabled in this first runtime integration.
+
+Build from a clone with submodules:
+
+```sh
+git clone --recurse-submodules https://github.com/zhouzhehong/guide-android.git
+```
+
+The initial build still requires CI validation and OPPO Find X6 Pro testing. It is not a verified performance guarantee.
