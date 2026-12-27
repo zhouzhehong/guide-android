@@ -9,9 +9,9 @@ import java.util.Locale
 
 /**
  * Initial local device admission checks.
- * A marketed 12 GB device may report somewhat less to Android because firmware/kernel
- * reserve memory. The 11.0 decimal-GB threshold is provisional and must be calibrated
- * on the target Find X6 Pro before release.
+ * Prefer ActivityManager.MemoryInfo.advertisedMem (retail advertised capacity).
+ * If the OEM does not expose it, use Android 17's documented 12 GB MemTotal tier
+ * floor of 9216 MiB. This accounts for memory reserved by firmware and hardware.
  *
  * Local indicators are heuristic and cannot prove the absence of a kernel-level Root.
  */
@@ -25,7 +25,8 @@ data class DevicePreflightResult(
 }
 
 object DevicePreflight {
-    private const val MIN_REPORTED_RAM_BYTES = 11_000_000_000L
+    private const val MIN_ADVERTISED_RAM_BYTES = 12_000_000_000L
+    private const val ANDROID_17_MIN_12GB_TIER_MEM_BYTES = 9_216L * 1024L * 1024L
 
     private val riskPackages = listOf(
         "com.topjohnwu.magisk", "com.topjohnwu.magisk.debug", "com.topjohnwu.magisk.alpha",
@@ -50,11 +51,19 @@ object DevicePreflight {
     )
 
     fun inspect(context: Context): DevicePreflightResult {
-        val ram = runCatching {
+        val memorySnapshot = runCatching {
             val service = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 ?: return@runCatching null
-            service.memoryInfo.totalMem.takeIf { it > 0L }
+            ActivityManager.MemoryInfo().also(service::getMemoryInfo)
         }.getOrNull()
+        val advertisedRam = memorySnapshot?.advertisedMem?.takeIf { it > 0L }
+        val kernelVisibleRam = memorySnapshot?.totalMem?.takeIf { it > 0L }
+        val ramForDisplay = advertisedRam ?: kernelVisibleRam
+        val ramSupported = when {
+            advertisedRam != null -> advertisedRam >= MIN_ADVERTISED_RAM_BYTES
+            kernelVisibleRam != null -> kernelVisibleRam >= ANDROID_17_MIN_12GB_TIER_MEM_BYTES
+            else -> false
+        }
 
         val environmentRisk = hasKnownRiskPaths() ||
             hasKnownRiskPackages(context) ||
@@ -62,9 +71,9 @@ object DevicePreflight {
             hasRuntimeInjectionMarkers()
 
         return DevicePreflightResult(
-            totalRamBytes = ram,
-            ramReadable = ram != null,
-            ramSupported = ram != null && ram >= MIN_REPORTED_RAM_BYTES,
+            totalRamBytes = ramForDisplay,
+            ramReadable = ramForDisplay != null,
+            ramSupported = ramSupported,
             environmentRisk = environmentRisk
         )
     }
@@ -106,7 +115,7 @@ object DevicePreflight {
         return sources.any { path ->
             val content = runCatching { File(path).readText().lowercase(Locale.ROOT) }.getOrNull()
                 ?: return@any false
-            runtimeMarkers.any(content::contains)
+            runtimeMarkers.any { marker -> content.contains(marker) }
         }
     }
 }
