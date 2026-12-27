@@ -40,6 +40,35 @@ jobs:
           "$SDKMANAGER" --licenses < <(yes)
           "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Prepare persistent Guide signing key
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GUIDE_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.GUIDE_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.GUIDE_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.GUIDE_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "A required Guide signing secret is missing."
+              exit 1
+            fi
+          done
+          KEYSTORE="$RUNNER_TEMP/guide-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "GUIDE_RELEASE_KEYSTORE_PATH=$KEYSTORE"
+            echo "GUIDE_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "GUIDE_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "GUIDE_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "Persistent signing key loaded and alias verified."
+
       - name: Restore official MNN native build cache
         uses: actions/cache@v4
         with:
@@ -75,7 +104,19 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libMNN.so"
 
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            # Fork PRs do not receive repository secrets; this unsigned-key preview is not published.
+            gradle --no-daemon :app:assembleDebug
+          else
+            VERSION_NAME="0.4.$GITHUB_RUN_NUMBER"
+            VERSION_CODE=$((4 * 1000 + GITHUB_RUN_NUMBER))
+            gradle --no-daemon \
+              -PguideVersionName="$VERSION_NAME" \
+              -PguideVersionCode="$VERSION_CODE" \
+              :app:assembleDebug
+          fi
 
       - name: Report APK size
         run: ls -lh app/build/outputs/apk/debug/app-debug.apk
