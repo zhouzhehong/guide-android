@@ -40,7 +40,7 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
     var installed by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var error by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         installed = withContext(Dispatchers.IO) { installer.isInstalled() }
@@ -88,10 +88,9 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
                         color = muted, fontSize = 13.sp
                     )
                 }
-                if (error) {
+                errorMessage?.let { detail ->
                     Text(
-                        if (isChinese) "下载未能完成。请检查网络后重试；已经完成的文件会尽量保留并续传。"
-                        else "Download incomplete. Check your connection and retry. Completed partial files will be resumed when possible.",
+                        (if (isChinese) "下载失败：" else "Download failed: ") + detail,
                         color = Color(0xFFB44E3C), fontSize = 12.sp, lineHeight = 18.sp
                     )
                 }
@@ -104,14 +103,17 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
                     onClick = {
                         scope.launch {
                             downloading = true
-                            error = false
+                            errorMessage = null
                             try {
                                 installer.install { downloaded, total ->
                                     progress = if (total > 0L) (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
                                 }
                                 installed = true
-                            } catch (_: Exception) {
-                                error = true
+                            } catch (exception: Exception) {
+                                errorMessage = exception.message
+                                    ?.take(220)
+                                    ?.ifBlank { null }
+                                    ?: exception.javaClass.simpleName
                             } finally {
                                 downloading = false
                             }
