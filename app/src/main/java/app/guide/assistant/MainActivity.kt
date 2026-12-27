@@ -1,5 +1,9 @@
 package app.guide.assistant
 
+import app.guide.assistant.security.DeviceGateScreen
+import app.guide.assistant.security.DevicePreflight
+import app.guide.assistant.security.PreflightLoadingScreen
+
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,7 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Canvas = Color(0xFFFAF9F6)
 private val Ink = Color(0xFF242522)
@@ -43,10 +49,22 @@ class MainActivity : ComponentActivity() {
         val needsSetup = !prefs.getBoolean("setup_complete", false)
         setContent {
             GuideTheme {
-                GuideRoot(
-                    showWelcome = needsSetup,
-                    onSetupFinished = { prefs.edit().putBoolean("setup_complete", true).apply() }
-                )
+                var preflight by remember { mutableStateOf<app.guide.assistant.security.DevicePreflightResult?>(null) }
+                LaunchedEffect(Unit) {
+                    preflight = withContext(Dispatchers.IO) {
+                        DevicePreflight.inspect(this@MainActivity)
+                    }
+                }
+                when {
+                    preflight == null -> PreflightLoadingScreen()
+                    preflight?.allowed == false -> DeviceGateScreen(requireNotNull(preflight))
+                    else -> GuideRoot(
+                        showWelcome = needsSetup,
+                        onSetupFinished = {
+                            prefs.edit().putBoolean("setup_complete", true).apply()
+                        }
+                    )
+                }
             }
         }
     }
