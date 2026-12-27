@@ -3,6 +3,7 @@ package app.guide.assistant
 import app.guide.assistant.security.DeviceGateScreen
 import app.guide.assistant.security.DevicePreflight
 import app.guide.assistant.security.PreflightLoadingScreen
+import app.guide.assistant.model.ModelManagerDialog
 
 import android.content.Context
 import android.os.Bundle
@@ -161,11 +162,7 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
     }
 
     if (showModel) {
-        InfoDialog(
-            title = stringResource(R.string.model_title),
-            body = stringResource(R.string.model_body),
-            onDismiss = { showModel = false }
-        )
+        ModelManagerDialog(onDismiss = { showModel = false })
     }
     if (showAccess) {
         InfoDialog(

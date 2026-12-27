@@ -21,21 +21,30 @@
 - [ ] Permission centre showing granted / not granted / Settings required
 - [ ] Accessibility disclosure and user-directed Settings flow
 
-## Phase 2 — local Qwen inference
+## Phase 2 — local Qwen model package
+- [x] ModelScope repository file-list discovery for Qwen3.5-4B-MNN.
+- [x] App-private model package directory (not bundled in APK).
+- [x] Per-file resumable HTTP Range downloads.
+- [x] Repository SHA-256 verification when metadata supplies a SHA-256.
+- [x] Required language and vision package-file presence checks.
+- [ ] Run a real full-download and checksum verification on Find X6 Pro.
+- [ ] Connect the official MNN native runtime and test model loading.
+
+## Phase 3 — local Qwen inference
 - [ ] Verify current MNN-LLM Android runtime and supported model formats
 - [ ] Select a compatible small Qwen model for device testing
 - [ ] Model catalogue, resumable download and SHA-256 verification
 - [ ] Offline inference connected to the chat UI
 - [ ] Measure RAM, cold start, token throughput, thermal behavior and install size
 
-## Phase 3 — phone assistant tools
+## Phase 4 — phone assistant tools
 - [ ] App launching and system settings intents
 - [ ] User-approved accessibility actions
 - [ ] Voice input and output
 - [ ] Document import and basic TXT/Markdown/PDF operations
 - [ ] Map search and navigation hand-off
 
-## Phase 4 — reliability and release
+## Phase 5 — reliability and release
 - [ ] Conversation storage and user-controlled memory
 - [ ] Model lifecycle and storage cleanup
 - [ ] Release signing and versioned GitHub Releases

@@ -30,4 +30,17 @@
     <string name="skip_label">暂时跳过</string>
     <string name="close_label">关闭</string>
     <string name="prototype_reply">这是当前界面预览。本地 Qwen 推理引擎尚未接入，因此指南暂时还不能生成真正的 AI 回答。</string>
+    <string name="model_dialog_title">Qwen3.5-4B-MNN</string>
+    <string name="model_dialog_source">阿里 MNN 官方适配 · ModelScope</string>
+    <string name="model_dialog_size">完整模型文件 · 约 2.85GB</string>
+    <string name="model_dialog_notice">模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载期间请保持指南运行。当前推理引擎尚未接入。</string>
+    <string name="model_dialog_installed">模型文件已下载并通过校验。</string>
+    <string name="model_dialog_not_installed">尚未安装模型。</string>
+    <string name="model_dialog_checking">正在检查模型文件……</string>
+    <string name="model_dialog_downloading">正在下载模型文件……</string>
+    <string name="model_dialog_download">下载模型</string>
+    <string name="model_dialog_delete">删除模型</string>
+    <string name="model_dialog_close">关闭</string>
+    <string name="model_dialog_error">下载未能完成。请检查网络后重试；已经完成的文件会尽量保留并续传。</string>
+    <string name="model_dialog_ready_runtime">模型文件已准备好 · 推理引擎待接入</string>
 </resources>
