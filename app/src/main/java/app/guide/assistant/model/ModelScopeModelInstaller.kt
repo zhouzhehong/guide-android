@@ -160,12 +160,14 @@ class ModelScopeModelInstaller(context: Context) {
             BufferedInputStream(connection.inputStream).use { input ->
                 FileOutputStream(partial, append).use { output ->
                     val buffer = ByteArray(1024 * 1024)
+                    var currentFileBytes = initialOffset
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count == 0) continue
                         output.write(buffer, 0, count)
-                        onFileProgress(initialOffset + output.channel.position())
+                        currentFileBytes += count
+                        onFileProgress(currentFileBytes)
                     }
                     output.fd.sync()
                 }

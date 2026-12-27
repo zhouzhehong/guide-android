@@ -34,7 +34,7 @@
     <string name="model_dialog_title">Qwen3.5-4B-MNN</string>
     <string name="model_dialog_source">Official MNN conversion · ModelScope</string>
     <string name="model_dialog_size">Full model package · approximately 2.85 GB</string>
-    <string name="model_dialog_notice">Model files are stored in Guide's private app storage, separate from the APK. Keep Guide open while downloading. The inference runtime is not connected yet.</string>
+    <string name="model_dialog_notice">Model files are stored in Guide\'s private app storage, separate from the APK. Keep Guide open while downloading. The inference runtime is not connected yet.</string>
     <string name="model_dialog_installed">Model files are installed and verified.</string>
     <string name="model_dialog_not_installed">The model is not installed.</string>
     <string name="model_dialog_checking">Checking model files…</string>
