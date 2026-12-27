@@ -18,6 +18,14 @@
     <string name="welcome_body">指南正在打造一款专注于对话与日常事务的智能助手，并尽可能让支持的 AI 处理过程留在你的设备上。</string>
     <string name="setup_title">初始化你的助手</string>
     <string name="setup_body">当前预览版不需要额外权限。语音、通知或手机控制功能正式接入后，指南会先解释每项权限的用途，再请求授权。设备始终由你掌控。</string>
+    <string name="setup_line_one_title">本地模型</string>
+    <string name="setup_line_one_detail">模型文件与应用安装包分开保存</string>
+    <string name="setup_line_two_title">权限由你决定</string>
+    <string name="setup_line_two_detail">仅在相应功能需要时请求</string>
+    <string name="setup_line_three_title">始终由你掌控</string>
+    <string name="setup_line_three_detail">可在 Android 系统设置中随时撤销</string>
+    <string name="model_button">模型</string>
+    <string name="access_button">权限</string>
     <string name="continue_label">开始使用</string>
     <string name="skip_label">暂时跳过</string>
     <string name="close_label">关闭</string>
