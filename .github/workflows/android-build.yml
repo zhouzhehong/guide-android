@@ -79,6 +79,14 @@ jobs:
           rm -f "$KEYSTORE_B64_CLEAN"
           test -s "$KEYSTORE"
           chmod 600 "$KEYSTORE"
+          # Pin the expected keystore identity for Guide-signing-kit-2 without exposing key material.
+          EXPECTED_KEYSTORE_SHA256="f2a1e3d0e41ff76e7e451967567339936ad03136a8964b1a9a69112c0cb56f53"
+          ACTUAL_KEYSTORE_SHA256="$(sha256sum "$KEYSTORE" | awk '{print $1}')"
+          if [[ "$ACTUAL_KEYSTORE_SHA256" != "$EXPECTED_KEYSTORE_SHA256" ]]; then
+            echo "Signing diagnostic: GUIDE_RELEASE_KEYSTORE_BASE64 does not match the current Guide-signing-kit-2 keystore."
+            exit 1
+          fi
+          echo "Signing diagnostic: keystore fingerprint matches Guide-signing-kit-2."
           # Validate the store password separately so CI reports the actual failing layer.
           KEYTOOL_DIAG="$RUNNER_TEMP/guide-keytool-diagnostic.log"
           if ! keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" >"$KEYTOOL_DIAG" 2>&1; then
