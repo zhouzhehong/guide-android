@@ -90,7 +90,8 @@ jobs:
           - Android 17 (API 37) or later
           - ARM64 only
           - Qwen3.5-4B-MNN model files are downloaded separately and are not bundled in this APK.
-          - This is a debug preview APK for device testing, not a production-signed release.
+          - Preview APK uses the persistent Guide signing certificate and the same application ID as release builds.
+          - The APK can be updated in place by later builds signed with this same key.
 
           The release contains only the APK. No source archive, checksum file, or model weights are attached.
           EOF
