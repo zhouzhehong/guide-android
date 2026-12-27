@@ -124,7 +124,7 @@ Java_app_guide_assistant_model_MnnNative_nativeGenerateWithImage(
     encoded.clear();
     encoded.shrink_to_fit();
 
-    if (!image || !image->getInfo() || image->getInfo()->dim.size() < 3) {
+    if (image.get() == nullptr || image->getInfo() == nullptr || image->getInfo()->dim.size() < 3) {
         throwIllegalState(env, "MNN could not decode the in-memory screenshot.");
         return nullptr;
     }
@@ -162,7 +162,7 @@ Java_app_guide_assistant_model_MnnNative_nativeGenerateWithImage(
 
     // Best-effort overwrite of the decoded tensor before releasing its graph.
     // This is not a forensic guarantee against copies held by GPU/driver internals.
-    if (image && image->getInfo()) {
+    if (image.get() != nullptr && image->getInfo() != nullptr) {
         auto* pixels = image->writeMap<uint8_t>();
         if (pixels) {
             std::memset(pixels, 0, image->getInfo()->size);
@@ -170,7 +170,8 @@ Java_app_guide_assistant_model_MnnNative_nativeGenerateWithImage(
         }
     }
     prompt.images.clear();
-    image.reset();
+    imagePart.image_data = MNN::Express::VARP();
+    image = MNN::Express::VARP();
     session->llm->reset();
 
     if (answer.empty()) {
