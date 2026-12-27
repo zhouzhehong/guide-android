@@ -105,9 +105,21 @@ jobs:
               exit 1
             fi
           done
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/guide-release.jks"
-          chmod 600 "$RUNNER_TEMP/guide-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/guide-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          KEYSTORE="$RUNNER_TEMP/guide-release.jks"
+          KEYSTORE_B64_CLEAN="$RUNNER_TEMP/guide-release.b64"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' > "$KEYSTORE_B64_CLEAN"
+          B64_LENGTH="$(wc -c < "$KEYSTORE_B64_CLEAN" | tr -d '[:space:]')"
+          if (( B64_LENGTH == 0 || B64_LENGTH % 4 != 0 )); then
+            echo "The keystore Secret is empty or its Base64 length is incomplete."
+            exit 1
+          fi
+          if ! base64 --decode "$KEYSTORE_B64_CLEAN" > "$KEYSTORE"; then
+            echo "The keystore Secret is not valid Base64. Re-copy the complete keystore-base64.txt contents."
+            exit 1
+          fi
+          rm -f "$KEYSTORE_B64_CLEAN"
+          chmod 600 "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           echo "GUIDE_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/guide-release.jks" >> "$GITHUB_ENV"
           echo "GUIDE_RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "GUIDE_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
