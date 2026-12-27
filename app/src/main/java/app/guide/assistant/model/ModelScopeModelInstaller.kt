@@ -92,10 +92,15 @@ class ModelScopeModelInstaller(context: Context) {
         try {
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(body)
-            val data = root.optJSONObject("Data") ?: root.optJSONObject("data")
+            val data = root.opt("Data")?.takeUnless { it == JSONObject.NULL }
+                ?: root.opt("data")?.takeUnless { it == JSONObject.NULL }
                 ?: throw IOException("ModelScope returned no file metadata.")
-            val files = data.optJSONArray("Files") ?: data.optJSONArray("files")
-                ?: throw IOException("ModelScope returned an invalid file list.")
+            val files = when (data) {
+                is org.json.JSONArray -> data
+                is JSONObject -> data.optJSONArray("Files") ?: data.optJSONArray("files")
+                    ?: throw IOException("ModelScope returned an invalid file list.")
+                else -> throw IOException("ModelScope returned an unsupported file-list format.")
+            }
 
             val result = ArrayList<RemoteFile>(files.length())
             for (index in 0 until files.length()) {
