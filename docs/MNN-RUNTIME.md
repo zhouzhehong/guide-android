@@ -4,7 +4,7 @@ Guide pins Alibaba MNN source tag 3.6.2 (`7e3c6fb5225d3ccf22807ee641332669df3465
 
 The Android Actions workflow builds the ARM64 LLM runtime using Android NDK 27.2.12479018 and packages `libMNN.so`. Guide then builds a minimal JNI bridge and uses the official MNN Llm API. The official MNN Chat application UI is not imported; Guide owns its Compose interface.
 
-The first integration targets text conversations. It enables the MNN OpenCL backend where available and keeps a native ChatMessages history for multi-turn responses. The model package includes visual assets, but image prompting is not enabled in this first runtime integration.
+The first integration targets text conversations and keeps a native ChatMessages history for multi-turn responses. The native library is compiled with OpenCL support, but the official Qwen3.5-4B-MNN config.json defaults to backend_type=cpu; this first release uses the model's default CPU backend until OpenCL is benchmarked on the target phone. The package includes visual assets, but image prompting is not enabled in this first runtime integration.
 
 Build from a clone with submodules:
 

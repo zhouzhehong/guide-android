@@ -28,7 +28,7 @@ class ModelScopeModelInstaller(context: Context) {
         "https://modelscope.cn/api/v1/models/$repositoryId/repo/files?Revision=$revision&Recursive=true"
 
     private val requiredFiles = setOf(
-        "config.json", "llm.mnn", "llm.mnn.weight", "llm_config.json",
+        "config.json", "llm.mnn", "llm.mnn.json", "llm.mnn.weight", "llm_config.json",
         "tokenizer.txt", "visual.mnn", "visual.mnn.weight"
     )
 

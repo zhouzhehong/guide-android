@@ -40,6 +40,14 @@ jobs:
           "$SDKMANAGER" --licenses < <(yes)
           "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Restore official MNN native build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/MNN/project/android/build_64
+            app/src/main/jniLibs/arm64-v8a/libMNN.so
+          key: guide-mnn-3.6.2-ndk27.2-opencl-llm-arm64-v1
+
       - name: Build official Alibaba MNN 3.6.2 runtime
         shell: bash
         run: |

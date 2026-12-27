@@ -26,8 +26,9 @@
 - [x] App-private model package directory (not bundled in APK).
 - [x] Per-file resumable HTTP Range downloads.
 - [x] Repository SHA-256 verification when metadata supplies a SHA-256.
-- [x] Required language and vision package-file presence checks.
+- [x] Required language/vision files and the LLM graph metadata file presence checks.
 - [ ] Run a real full-download and checksum verification on Find X6 Pro.
+- [ ] Verify the model's exact tokenizer and auxiliary-file requirements on-device.
 - [x] Pin official MNN 3.6.2 source and build its Android ARM64 runtime in CI.
 - [x] Add JNI bridge and Kotlin AssistantEngine adapter.
 - [x] Replace the fake preview reply path with local MNN generation once the model is installed.

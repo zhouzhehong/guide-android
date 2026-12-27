@@ -67,8 +67,8 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
                     color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium
                 )
                 Text(
-                    if (isChinese) "模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载期间请保持指南运行。当前推理引擎尚未接入。"
-                    else "Model files are stored in Guide's private app storage, separate from the APK. Keep Guide open while downloading. The inference runtime is not connected yet.",
+                    if (isChinese) "模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载期间请保持指南运行。下载完成后，发送第一条消息时会在本机加载模型。"
+                    else "Model files are stored in Guide's private app storage, separate from the APK. Keep Guide open while downloading. The model is loaded locally when you send your first message.",
                     color = muted, fontSize = 13.sp, lineHeight = 20.sp
                 )
                 when {
@@ -79,8 +79,8 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
                         Text(String.format(Locale.ROOT, "%.1f%%", progress * 100f), color = muted, fontSize = 12.sp)
                     }
                     installed -> Text(
-                        if (isChinese) "模型文件已下载并通过校验。推理引擎仍待接入。"
-                        else "Model files are installed and verified. Runtime integration is still pending.",
+                        if (isChinese) "模型文件已下载并通过校验。首次对话时会自动加载本地模型。"
+                        else "Model files are installed and verified. The local runtime will load them when you start a conversation.",
                         color = Color(0xFF39805E), fontSize = 13.sp, lineHeight = 19.sp
                     )
                     else -> Text(

@@ -13,7 +13,7 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
 
     suspend fun load() = withContext(Dispatchers.IO) {
         check(!isReady) { "MNN model is already loaded." }
-        val required = listOf("config.json", "llm.mnn", "llm.mnn.weight", "llm_config.json", "tokenizer.txt")
+        val required = listOf("config.json", "llm.mnn", "llm.mnn.json", "llm.mnn.weight", "llm_config.json", "tokenizer.txt")
         check(required.all { File(modelDirectory, it).isFile }) { "The Qwen3.5-4B-MNN model package is incomplete." }
         val handle = MnnNative.nativeCreate(
             File(modelDirectory, "config.json").absolutePath,
