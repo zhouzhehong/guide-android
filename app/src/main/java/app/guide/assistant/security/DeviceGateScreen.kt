@@ -117,9 +117,9 @@ fun DeviceGateScreen(result: DevicePreflightResult) {
                         result.advertisedRamBytes?.let { it >= 12_000_000_000L }
                     )
                     DiagnosticRow(
-                        if (zh) "内核可见运行内存" else "Kernel-visible RAM",
+                        if (zh) "内核可见运行内存（仅供诊断）" else "Kernel-visible RAM (diagnostic only)",
                         kernelRam,
-                        result.kernelVisibleRamBytes?.let { it >= 9_216L * 1024L * 1024L }
+                        null
                     )
                     DiagnosticRow(
                         if (zh) "12GB 内存档位判定" else "12 GB RAM tier",
@@ -149,12 +149,12 @@ fun DeviceGateScreen(result: DevicePreflightResult) {
 
             if (!result.ramReadable) {
                 Text(
-                    if (zh) "原因：系统没有返回可用的运行内存数据。" else "Reason: the system did not return readable memory values.",
+                    if (zh) "原因：Android 没有返回 advertisedMem 标称内存值，无法核实设备硬件内存档位。" else "Reason: Android did not return the advertisedMem value, so the device's retail RAM tier cannot be verified.",
                     color = Color(0xFF9A4938), fontSize = 13.sp, lineHeight = 20.sp
                 )
             } else if (!result.ramSupported) {
                 Text(
-                    if (zh) "原因：标称内存低于 12GB，且内核可见内存也低于兜底门槛 9GiB。" else "Reason: advertised RAM is below 12 GB and kernel-visible RAM is below the 9 GiB fallback threshold.",
+                    if (zh) "原因：Android advertisedMem 系统 API 报告的设备标称内存低于 12GB。内核可见内存不参与这项准入判断。" else "Reason: Android's advertisedMem API reports advertised device RAM below 12 GB. Kernel-visible memory is not used for this admission decision.",
                     color = Color(0xFF9A4938), fontSize = 13.sp, lineHeight = 20.sp
                 )
             }

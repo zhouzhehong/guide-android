@@ -39,8 +39,6 @@ private data class EnvironmentScan(
 
 object DevicePreflight {
     private const val MIN_ADVERTISED_RAM_BYTES = 12_000_000_000L
-    private const val MIN_KERNEL_VISIBLE_RAM_BYTES = 9_216L * 1024L * 1024L
-
     private val riskPackages = listOf(
         "com.topjohnwu.magisk", "com.topjohnwu.magisk.debug", "com.topjohnwu.magisk.alpha",
         "me.weishu.kernelsu", "me.weishu.kernelsu.user", "com.rifsxd.ksunext",
@@ -73,15 +71,14 @@ object DevicePreflight {
         val advertisedRam = memorySnapshot?.advertisedMem?.takeIf { it > 0L }
         val kernelVisibleRam = memorySnapshot?.totalMem?.takeIf { it > 0L }
 
-        // A vendor may report a retail/advertised RAM value below the physical device tier
-        // because of reserved memory. Accept either the advertised 12 GB value or the
-        // Android 17 12 GB-tier kernel-visible floor; record both raw values for diagnosis.
+        // Admission is based ONLY on Android's official advertisedMem API. Android defines
+        // this as the retail-display memory capacity seen by the end user. totalMem is
+        // retained in the diagnostic report only; kernel-reserved memory must not downgrade
+        // the marketed physical RAM tier or independently block a supported device.
         val advertisedPass = advertisedRam != null &&
             advertisedRam >= MIN_ADVERTISED_RAM_BYTES
-        val kernelVisiblePass = kernelVisibleRam != null &&
-            kernelVisibleRam >= MIN_KERNEL_VISIBLE_RAM_BYTES
-        val ramSupported = advertisedPass || kernelVisiblePass
-        val ramReadable = advertisedRam != null || kernelVisibleRam != null
+        val ramSupported = advertisedPass
+        val ramReadable = advertisedRam != null
 
         val environment = scanEnvironment(context)
         val androidRelease = Build.VERSION.RELEASE ?: "unknown"
@@ -131,9 +128,9 @@ object DevicePreflight {
             appendLine("totalMem bytes: " + (kernelVisibleRam?.toString() ?: "unavailable"))
             appendLine("totalMem: " + formatBytes(kernelVisibleRam))
             appendLine("advertisedMem threshold: " + MIN_ADVERTISED_RAM_BYTES)
-            appendLine("kernel-visible threshold: " + MIN_KERNEL_VISIBLE_RAM_BYTES)
             appendLine("advertisedMem pass: " + advertisedPass)
-            appendLine("totalMem fallback pass: " + kernelVisiblePass)
+            appendLine("totalMem admission use: false (diagnostic only)")
+            appendLine("RAM admission source: ActivityManager.MemoryInfo.advertisedMem only")
             appendLine("RAM readable: " + ramReadable)
             appendLine("RAM accepted: " + ramSupported)
             appendLine()
