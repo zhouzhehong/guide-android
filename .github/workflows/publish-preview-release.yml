@@ -1,12 +1,7 @@
 name: Publish Preview APK
 
 on:
-  # Bootstrap the first preview release when this workflow is added.
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/publish-preview-release.yml"
-  # Publish every successful Android APK build automatically.
+  # Publish only the artifact from the successful Android build that triggered this run.
   workflow_run:
     workflows: ["Android APK"]
     types: [completed]
@@ -23,22 +18,17 @@ concurrency:
 jobs:
   publish:
     name: Publish APK-only preview release
-    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Select successful Android build
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
         shell: bash
         run: |
-          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
-            RUN_ID="$WORKFLOW_RUN_ID"
-          else
-            RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-          fi
+          RUN_ID="$WORKFLOW_RUN_ID"
           if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
             echo "No successful Android APK workflow run was found."
             exit 1
