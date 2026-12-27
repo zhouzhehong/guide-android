@@ -19,6 +19,14 @@
     <string name="welcome_body">Guide is being built to help with conversations and everyday tasks, while keeping supported AI processing on your device.</string>
     <string name="setup_title">Set up your assistant</string>
     <string name="setup_body">No permissions are needed for this preview. When voice, notifications or phone-control features are ready, Guide will explain each permission before asking. You remain in control.</string>
+    <string name="setup_line_one_title">On-device models</string>
+    <string name="setup_line_one_detail">Model files stay separate from the app package</string>
+    <string name="setup_line_two_title">Your permissions</string>
+    <string name="setup_line_two_detail">Only requested when a feature needs them</string>
+    <string name="setup_line_three_title">Your control</string>
+    <string name="setup_line_three_detail">Revoke access at any time in Android Settings</string>
+    <string name="model_button">Model</string>
+    <string name="access_button">Access</string>
     <string name="continue_label">Continue</string>
     <string name="skip_label">Not now</string>
     <string name="close_label">Close</string>
