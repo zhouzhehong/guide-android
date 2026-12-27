@@ -1,0 +1,237 @@
+package app.guide.assistant.accessibility
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
+
+data class AccessibilityNodeSnapshot(
+    val path: String,
+    val text: String,
+    val contentDescription: String,
+    val className: String,
+    val viewId: String,
+    val clickable: Boolean,
+    val editable: Boolean,
+    val scrollable: Boolean,
+    val enabled: Boolean,
+    val bounds: String
+)
+
+data class AccessibilityWindowSnapshot(
+    val packageName: String,
+    val nodes: List<AccessibilityNodeSnapshot>
+) {
+    val readableTextCount: Int
+        get() = nodes.count { it.text.isNotBlank() || it.contentDescription.isNotBlank() }
+
+    fun toModelJson(): String {
+        val array = JSONArray()
+        nodes.forEach { node ->
+            array.put(
+                JSONObject()
+                    .put("path", node.path)
+                    .put("text", node.text)
+                    .put("description", node.contentDescription)
+                    .put("class", node.className)
+                    .put("view_id", node.viewId)
+                    .put("clickable", node.clickable)
+                    .put("editable", node.editable)
+                    .put("scrollable", node.scrollable)
+                    .put("enabled", node.enabled)
+                    .put("bounds", node.bounds)
+            )
+        }
+        return JSONObject()
+            .put("package", packageName)
+            .put("readable_text_count", readableTextCount)
+            .put("nodes", array)
+            .toString()
+    }
+}
+
+/**
+ * The active window is read only on demand for an explicit phone-interaction request.
+ * Screenshot bytes are never written to files, MediaStore or shared storage.
+ */
+class GuideAccessibilityService : AccessibilityService() {
+    companion object {
+        @Volatile private var activeService: GuideAccessibilityService? = null
+
+        fun isEnabled(context: Context): Boolean {
+            val enabled = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+
+            return enabled.split(':').any { flattened ->
+                val component = ComponentName.unflattenFromString(flattened)
+                component?.packageName == context.packageName &&
+                    component.className == GuideAccessibilityService::class.java.name
+            }
+        }
+
+        fun current(): GuideAccessibilityService? = activeService
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        activeService = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Do not collect event text. Read the active node tree only when explicitly requested.
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        if (activeService === this) activeService = null
+        super.onDestroy()
+    }
+
+    fun readActiveWindowSnapshot(): AccessibilityWindowSnapshot? {
+        val root = rootInActiveWindow ?: return null
+        val output = ArrayList<AccessibilityNodeSnapshot>(96)
+        collectNodes(root, "", 0, output)
+        return AccessibilityWindowSnapshot(root.packageName?.toString().orEmpty(), output)
+    }
+
+    private fun collectNodes(
+        node: AccessibilityNodeInfo,
+        path: String,
+        depth: Int,
+        output: MutableList<AccessibilityNodeSnapshot>
+    ) {
+        if (depth > 16 || output.size >= 450 || !node.isVisibleToUser) return
+
+        val password = node.isPassword
+        val text = if (password) "" else node.text?.toString().orEmpty().take(240)
+        val description = if (password) "" else node.contentDescription?.toString().orEmpty().take(240)
+        val className = node.className?.toString().orEmpty()
+        val viewId = node.viewIdResourceName.orEmpty().take(180)
+        val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+
+        if (text.isNotBlank() || description.isNotBlank() || node.isClickable ||
+            node.isEditable || node.isScrollable || viewId.isNotBlank()
+        ) {
+            output += AccessibilityNodeSnapshot(
+                path, text, description, className, viewId,
+                node.isClickable, node.isEditable, node.isScrollable, node.isEnabled,
+                "${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
+            )
+        }
+
+        for (index in 0 until node.childCount) {
+            if (output.size >= 450) break
+            val child = node.getChild(index) ?: continue
+            val childPath = if (path.isEmpty()) index.toString() else "$path.$index"
+            collectNodes(child, childPath, depth + 1, output)
+        }
+    }
+
+    fun performNodeAction(path: String, action: String, text: String? = null): Boolean {
+        val root = rootInActiveWindow ?: return false
+        var target = root
+
+        if (path.isNotBlank() && path != "root") {
+            val parts = path.split('.')
+            val indices = parts.mapNotNull(String::toIntOrNull)
+            if (indices.size != parts.size) return false
+            for (index in indices) target = target.getChild(index) ?: return false
+        }
+
+        if (target.isPassword) return false
+        val label = (target.text?.toString().orEmpty() + " " +
+            target.contentDescription?.toString().orEmpty()).lowercase()
+        val protectedTerms = listOf(
+            "支付", "付款", "转账", "购买", "删除", "发送", "提交订单",
+            "pay", "payment", "transfer", "purchase", "delete", "send"
+        )
+        if (protectedTerms.any { label.contains(it) }) return false
+
+        return when (action.lowercase()) {
+            "click" -> target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            "long_click" -> target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            "scroll_forward" -> target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            "scroll_backward" -> target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            "set_text" -> {
+                if (!target.isEditable || text == null) false
+                else {
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                    }
+                    target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                }
+            }
+            else -> false
+        }
+    }
+
+    fun performGlobalBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    /**
+     * The image exists as a RAM byte array only. It is zero-filled after the consumer returns.
+     */
+    suspend fun <T> withEphemeralScreenshot(consumer: suspend (ByteArray) -> T): T? {
+        val bytes = withTimeoutOrNull(10_000L) { captureScreenshotBytes() } ?: return null
+        return try {
+            consumer(bytes)
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    private suspend fun captureScreenshotBytes(): ByteArray? =
+        suspendCancellableCoroutine { continuation ->
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val hardwareBuffer = screenshot.hardwareBuffer
+                            var wrappedBitmap: Bitmap? = null
+                            var softwareBitmap: Bitmap? = null
+                            val bytes = try {
+                                wrappedBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
+                                softwareBitmap = wrappedBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                                softwareBitmap?.let { bitmap ->
+                                    ByteArrayOutputStream().use { output ->
+                                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                        output.toByteArray()
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                null
+                            } finally {
+                                softwareBitmap?.recycle()
+                                wrappedBitmap?.recycle()
+                                hardwareBuffer.close()
+                            }
+
+                            if (continuation.isActive) continuation.resume(bytes)
+                            else bytes?.fill(0)
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    }
+                )
+            } catch (_: Exception) {
+                if (continuation.isActive) continuation.resume(null)
+            }
+        }
+}

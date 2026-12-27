@@ -1,5 +1,8 @@
 package app.guide.assistant
 
+import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.system.GuideActionDispatcher
+import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.security.DeviceGateScreen
 import app.guide.assistant.security.DevicePreflight
 import app.guide.assistant.security.PreflightLoadingScreen
@@ -9,6 +12,8 @@ import app.guide.assistant.model.MnnLocalEngine
 
 import android.content.Context
 import android.os.Bundle
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.DisposableEffect
 import java.io.File
@@ -49,6 +54,13 @@ private val Accent = Color(0xFFE9783D)
 private val UserSurface = Color(0xFFF0EFEA)
 
 class MainActivity : ComponentActivity() {
+    private val accessibilityEnabled = mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        accessibilityEnabled.value = GuideAccessibilityService.isEnabled(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("guide", Context.MODE_PRIVATE)
@@ -66,6 +78,10 @@ class MainActivity : ComponentActivity() {
                     preflight?.allowed == false -> DeviceGateScreen(requireNotNull(preflight))
                     else -> GuideRoot(
                         showWelcome = needsSetup,
+                        accessibilityEnabled = accessibilityEnabled.value,
+                        onOpenAccessibilitySettings = {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        },
                         onSetupFinished = {
                             prefs.edit().putBoolean("setup_complete", true).apply()
                         }
@@ -94,7 +110,12 @@ private fun GuideTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
+private fun GuideRoot(
+    showWelcome: Boolean,
+    accessibilityEnabled: Boolean,
+    onOpenAccessibilitySettings: () -> Unit,
+    onSetupFinished: () -> Unit
+) {
     var showOnboarding by rememberSaveable { mutableStateOf(showWelcome) }
     var text by rememberSaveable { mutableStateOf("") }
     var showModel by remember { mutableStateOf(false) }
@@ -103,8 +124,10 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val appContext = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
+    val appContext = activityContext.applicationContext
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
+    val actionDispatcher = remember(activityContext) { GuideActionDispatcher(activityContext) }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
     var generating by remember { mutableStateOf(false) }
     val thinkingLabel = stringResource(R.string.thinking_label)
@@ -141,7 +164,8 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
                         activeEngine.load()
                         engineState.value = activeEngine
                     }
-                    val answer = activeEngine.generate(value).text
+                    val rawAnswer = activeEngine.generate(value).text
+                    val answer = actionDispatcher.dispatch(rawAnswer, activeEngine) ?: rawAnswer
                     val index = messages.indexOfFirst { it.id == assistantMessageId }
                     if (index >= 0) {
                         messages[index] = ChatMessage(
@@ -167,17 +191,17 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
     }
 
     if (showOnboarding) {
-        WelcomeScreen(
-            onContinue = {
-                showOnboarding = false
-                onSetupFinished()
-            },
-            onSkip = {
-                showOnboarding = false
-                onSetupFinished()
-            }
-        )
+        WelcomeScreen(onContinue = { showOnboarding = false })
         return
+    }
+
+    if (!accessibilityEnabled) {
+        AccessibilitySetupScreen(onOpenSettings = onOpenAccessibilitySettings)
+        return
+    }
+
+    LaunchedEffect(accessibilityEnabled) {
+        onSetupFinished()
     }
 
     Surface(Modifier.fillMaxSize(), color = Canvas) {
@@ -236,7 +260,7 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeScreen(onContinue: () -> Unit, onSkip: () -> Unit) {
+private fun WelcomeScreen(onContinue: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Canvas) {
         Column(
             Modifier
@@ -283,18 +307,13 @@ private fun WelcomeScreen(onContinue: () -> Unit, onSkip: () -> Unit) {
                 SetupLine("02", stringResource(R.string.setup_line_two_title), stringResource(R.string.setup_line_two_detail))
                 SetupLine("03", stringResource(R.string.setup_line_three_title), stringResource(R.string.setup_line_three_detail))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onContinue,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Ink)
-                ) {
-                    Text(stringResource(R.string.continue_label), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                }
-                TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.skip_label), color = Muted)
-                }
+            Button(
+                onClick = onContinue,
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Ink)
+            ) {
+                Text(stringResource(R.string.continue_label), fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
