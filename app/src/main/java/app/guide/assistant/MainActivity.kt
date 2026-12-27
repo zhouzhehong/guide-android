@@ -202,9 +202,9 @@ private fun WelcomeScreen(onContinue: () -> Unit, onSkip: () -> Unit) {
                     lineHeight = 22.sp
                 )
                 Spacer(Modifier.height(24.dp))
-                SetupLine("01", "Local model", "Model files remain separate from the app")
-                SetupLine("02", "Your permissions", "Only requested when a feature needs them")
-                SetupLine("03", "Your control", "You can revoke access in Android Settings")
+                SetupLine("01", stringResource(R.string.setup_line_one_title), stringResource(R.string.setup_line_one_detail))
+                SetupLine("02", stringResource(R.string.setup_line_two_title), stringResource(R.string.setup_line_two_detail))
+                SetupLine("03", stringResource(R.string.setup_line_three_title), stringResource(R.string.setup_line_three_detail))
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -251,8 +251,8 @@ private fun TopBar(onModel: () -> Unit, onAccess: () -> Unit) {
                 Text(stringResource(R.string.app_name), color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.topbar_subtitle), color = Muted, fontSize = 11.sp)
             }
-            TextButton(onClick = onModel) { Text("Model", color = Muted, fontSize = 12.sp) }
-            TextButton(onClick = onAccess) { Text("Access", color = Muted, fontSize = 12.sp) }
+            TextButton(onClick = onModel) { Text(stringResource(R.string.model_button), color = Muted, fontSize = 12.sp) }
+            TextButton(onClick = onAccess) { Text(stringResource(R.string.access_button), color = Muted, fontSize = 12.sp) }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
     }
