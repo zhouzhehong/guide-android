@@ -30,6 +30,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+          # The pinned MNN source includes sample wrapper JARs; CI invokes only this fixed Gradle installation.
+          validate-wrappers: false
 
       - name: Install Android SDK, NDK and CMake
         shell: bash
