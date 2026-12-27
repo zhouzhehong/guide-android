@@ -33,6 +33,12 @@ keytool -genkeypair -v \
 base64 -w 0 guide-release.jks
 ```
 
+On Windows PowerShell, create the single-line Base64 value and copy it directly to the clipboard with:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes(".\\guide-release.jks")) | Set-Clipboard
+```
+
 Copy the Base64 output into the `GUIDE_RELEASE_KEYSTORE_BASE64` secret, then enter the same passwords and alias into their respective secrets. Store the original .jks securely offline.
 
 ## Publish a version
