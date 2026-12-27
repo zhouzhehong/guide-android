@@ -79,7 +79,31 @@ jobs:
           rm -f "$KEYSTORE_B64_CLEAN"
           test -s "$KEYSTORE"
           chmod 600 "$KEYSTORE"
-          keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          # Validate the store password separately so CI reports the actual failing layer.
+          KEYTOOL_DIAG="$RUNNER_TEMP/guide-keytool-diagnostic.log"
+          if ! keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" >/dev/null 2>"$KEYTOOL_DIAG"; then
+            if grep -Eqi 'password was incorrect|tampered with' "$KEYTOOL_DIAG"; then
+              echo "Signing diagnostic: the keystore rejected GUIDE_RELEASE_STORE_PASSWORD."
+            elif grep -Eqi 'unrecognized keystore format|invalid keystore format' "$KEYTOOL_DIAG"; then
+              echo "Signing diagnostic: decoded file is not a supported Java keystore."
+            else
+              echo "Signing diagnostic: Java could not open the keystore; check store password and file integrity."
+            fi
+            rm -f "$KEYTOOL_DIAG"
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>"$KEYTOOL_DIAG"; then
+            echo "Signing diagnostic: keystore opened, but GUIDE_RELEASE_KEY_ALIAS was not found."
+            rm -f "$KEYTOOL_DIAG"
+            exit 1
+          fi
+          # Generate a temporary CSR to verify the private-key password without exposing key material.
+          if ! keytool -certreq -rfc -alias "$KEY_ALIAS" -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" -file "$RUNNER_TEMP/guide-signing-check.csr" >/dev/null 2>"$KEYTOOL_DIAG"; then
+            echo "Signing diagnostic: keystore and alias are valid, but GUIDE_RELEASE_KEY_PASSWORD did not unlock the private key."
+            rm -f "$KEYTOOL_DIAG" "$RUNNER_TEMP/guide-signing-check.csr"
+            exit 1
+          fi
+          rm -f "$KEYTOOL_DIAG" "$RUNNER_TEMP/guide-signing-check.csr"
           {
             echo "GUIDE_RELEASE_KEYSTORE_PATH=$KEYSTORE"
             echo "GUIDE_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
