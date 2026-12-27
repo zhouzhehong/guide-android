@@ -16,7 +16,7 @@ A privacy-first Android AI assistant with on-device model support. The Chinese l
 - Initial device validation: OPPO Find X6 Pro (ARM64)
 
 ## Build
-The GitHub Actions workflow builds a debug APK on pushes to `main` and on manual dispatch. The current starter is a project/UI foundation; MNN runtime integration, an actual Qwen model catalogue, resumable downloads and phone automation are planned phases, not yet completed.
+The GitHub Actions workflow builds a debug APK on pushes to `main` and on manual dispatch. This starter is a project/UI foundation; MNN runtime integration, an actual Qwen model catalogue, resumable downloads and phone automation are planned phases, not yet completed.
 
 ## Size strategy
 - ARM64-only for the first target device.

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Editable Guide redraw inspired by the Schoolwork visual language; not an Apple original asset. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#F9AB3E"/>
+      <stop offset="0.52" stop-color="#F77C30"/>
+      <stop offset="1" stop-color="#F05A2B"/>
+    </linearGradient>
+    <clipPath id="globeClip"><circle cx="359" cy="256" r="105"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path fill="#FFF" d="M62 349L91 187Q94 173 108 176L132 180Q147 183 144 198L116 365Q114 379 100 376L76 372Q59 369 62 349Z"/>
+  <path fill="#FFF" d="M151 143Q151 130 164 130H218Q232 130 232 144V370Q232 384 218 384H165Q151 384 151 370Z"/>
+  <g fill="none" stroke="#F4772D" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M169 181L181 193L204 166" stroke-width="12"/>
+    <path d="M171 232H212M171 262H212" stroke-width="10"/>
+  </g>
+  <circle cx="359" cy="256" r="109" fill="#FFF"/>
+  <g clip-path="url(#globeClip)" fill="none" stroke="#F4772D" stroke-width="6" stroke-linecap="round" opacity=".82">
+    <path d="M254 256H464M359 148C324 181 307 218 307 256S324 331 359 364M359 148C394 181 411 218 411 256S394 331 359 364M267 211C294 228 326 237 359 237S424 228 451 211M267 301C294 284 326 275 359 275S424 284 451 301"/>
+  </g>
+  <circle cx="359" cy="256" r="109" fill="none" stroke="#FFF" stroke-width="8"/>
+  <path fill="#FFF" d="M350 362H368V408H350ZM318 408H400Q410 408 410 418Q410 428 400 428H318Q308 428 308 418Q308 408 318 408Z"/>
+</svg>

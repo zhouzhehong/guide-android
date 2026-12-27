@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">指南</string>
+    <string name="topbar_subtitle">你的个人智能助手</string>
+    <string name="empty_title">有什么我可以帮你？</string>
+    <string name="empty_subtitle">为日常事务而设计的智能助手，简洁、专注，也更贴近你的手机。</string>
+    <string name="suggestions_label">从这里开始</string>
+    <string name="suggestion_one">帮我整理一份文档</string>
+    <string name="suggestion_two">帮我规划今天的路线</string>
+    <string name="suggestion_three">用简单的方式解释一个复杂问题</string>
+    <string name="input_hint">发送消息给指南……</string>
+    <string name="model_status">本地模型 · 尚未安装</string>
+    <string name="disclaimer">指南仍处于早期预览阶段，重要信息请核实。</string>
+    <string name="model_title">本地模型</string>
+    <string name="model_body">本地推理引擎和模型目录尚未接入。模型权重将单独下载，不会打包进 APK。</string>
+    <string name="access_title">设备权限</string>
+    <string name="access_body">指南只会在功能需要时申请相应权限。部分特殊权限需要进入系统设置开启，任何权限都可以由你随时撤销。屏幕录制每次会话都必须经过系统重新确认。</string>
+    <string name="welcome_title">让每一步，都更有方向。</string>
+    <string name="welcome_body">指南正在打造一款专注于对话与日常事务的智能助手，并尽可能让支持的 AI 处理过程留在你的设备上。</string>
+    <string name="setup_title">初始化你的助手</string>
+    <string name="setup_body">当前预览版不需要额外权限。语音、通知或手机控制功能正式接入后，指南会先解释每项权限的用途，再请求授权。设备始终由你掌控。</string>
+    <string name="continue_label">开始使用</string>
+    <string name="skip_label">暂时跳过</string>
+    <string name="close_label">关闭</string>
+    <string name="prototype_reply">这是当前界面预览。本地 Qwen 推理引擎尚未接入，因此指南暂时还不能生成真正的 AI 回答。</string>
+</resources>

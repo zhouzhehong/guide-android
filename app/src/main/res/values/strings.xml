@@ -1,0 +1,26 @@
+<resources>
+    <!-- English is the fallback locale and launcher name on English phones. -->
+    <string name="app_name">Guide</string>
+    <string name="topbar_subtitle">Your personal assistant</string>
+    <string name="empty_title">What can I help you with?</string>
+    <string name="empty_subtitle">A calm, capable assistant for your everyday tasks.</string>
+    <string name="suggestions_label">A FEW PLACES TO START</string>
+    <string name="suggestion_one">Help me organise a document</string>
+    <string name="suggestion_two">Plan a route for my day</string>
+    <string name="suggestion_three">Explain a complex topic simply</string>
+    <string name="input_hint">Message Guide…</string>
+    <string name="model_status">Local model · Not installed</string>
+    <string name="disclaimer">Guide is an early preview. Verify important information.</string>
+    <string name="model_title">On-device model</string>
+    <string name="model_body">The local inference runtime and model catalogue are not connected yet. Model weights will be downloaded separately and will never be bundled inside the APK.</string>
+    <string name="access_title">Device access</string>
+    <string name="access_body">Guide will request access only when a feature needs it. Android may require you to enable special access in Settings, and you can revoke any permission at any time. Screen capture always requires a fresh system confirmation for each session.</string>
+    <string name="welcome_title">A clearer way forward.</string>
+    <string name="welcome_body">Guide is being built to help with conversations and everyday tasks, while keeping supported AI processing on your device.</string>
+    <string name="setup_title">Set up your assistant</string>
+    <string name="setup_body">No permissions are needed for this preview. When voice, notifications or phone-control features are ready, Guide will explain each permission before asking. You remain in control.</string>
+    <string name="continue_label">Continue</string>
+    <string name="skip_label">Not now</string>
+    <string name="close_label">Close</string>
+    <string name="prototype_reply">This is the interface preview. The on-device Qwen runtime has not been connected yet, so Guide cannot generate a real AI response at this stage.</string>
+</resources>
