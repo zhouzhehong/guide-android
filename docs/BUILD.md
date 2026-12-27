@@ -1,7 +1,7 @@
 # Building Guide
 
 ## GitHub Actions
-A push to `main` starts the `Android APK` workflow. The workflow installs the Android 37 platform and Build Tools 36.0.0, builds `:app:assembleDebug`, and uploads `guide-debug-apk` as a workflow artifact.
+A push to `main` starts the `Android APK` workflow. The workflow installs the Android 36 platform and Build Tools 36.0.0, builds `:app:assembleDebug`, and uploads `guide-debug-apk` as a workflow artifact.
 
 ## Local build
 Use JDK 17, Gradle 9.6.0, Android SDK Platform 37 and Build Tools 36.0.0. Then run:
