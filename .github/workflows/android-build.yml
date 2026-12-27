@@ -1,4 +1,5 @@
 name: Android APK
+# Fresh signing validation after updating GUIDE_RELEASE_STORE_PASSWORD.
 
 on:
   push:
