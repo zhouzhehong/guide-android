@@ -46,7 +46,7 @@ jobs:
           path: |
             third_party/MNN/project/android/build_64
             app/src/main/jniLibs/arm64-v8a/libMNN.so
-          key: guide-mnn-3.6.2-ndk27.2-opencl-llm-arm64-v1
+          key: guide-mnn-3.6.2-ndk27.2-opencl-llm-omni-arm64-v2
 
       - name: Build official Alibaba MNN 3.6.2 runtime
         shell: bash

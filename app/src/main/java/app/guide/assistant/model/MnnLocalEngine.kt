@@ -37,6 +37,10 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
             {"type":"click_node","path":"0.1"}, {"type":"long_click_node","path":"0.1"},
             {"type":"scroll_forward","path":"0.1"}, {"type":"scroll_backward","path":"0.1"},
             {"type":"set_text","path":"0.1","text":"value"}, or {"type":"global_back"}.
+            When the host supplies a visual screen description because nodes are unavailable, use only:
+            {"type":"tap_at","x":500,"y":900} or
+            {"type":"swipe","start_x":500,"start_y":1300,"end_x":500,"end_y":400,"duration_ms":400}.
+            Coordinates are physical screen pixels. Base them only on the current visual description; do not guess.
             Never automate sending messages, posting, purchases, payments, transfers, deletion, account/security changes or other consequential commits. Ask the user to finish those actions themselves.
             For ordinary questions, answer normally without JSON.
             """.trimIndent()

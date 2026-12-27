@@ -1,11 +1,13 @@
-# 指南 Guide — development roadmap
+# Guide — development roadmap
 
 ## Product principles
 - Premium, restrained UI inspired by the clarity of ChatGPT and Claude.
 - Keep the base application lean; model weights are downloaded separately.
-- First-run setup explains capabilities and requests permissions only when relevant features exist.
-- The user remains in control of all permissions.
-- Consequential actions require explicit confirmation.
+- Launch path: device admission → mandatory accessibility setup → assistant.
+- Use Android native intents for app launches and system capabilities; use accessibility only for explicit in-app interaction.
+- Read accessibility node content on demand, never continuously collect event text.
+- Use an in-memory visual fallback only when useful node text is unavailable; do not persist screenshots.
+- The user remains in control of permissions. Consequential actions require explicit confirmation.
 
 ## Phase 0 — project foundation
 - [x] Android project structure and package ID
@@ -13,13 +15,15 @@
 - [x] Compose chat interface and first-run welcome screen
 - [x] GitHub Actions debug APK workflow
 - [x] ARM64 baseline and R8/resource shrinking for Release
-- [ ] First successful CI build and install on OPPO Find X6 Pro
+- [ ] First successful install and full device validation on OPPO Find X6 Pro
 
 ## Phase 1 — setup and permissions
 - [x] First-run capability explanation screen
-- [ ] Actual permission flows added only alongside shipped features
+- [x] Mandatory accessibility setup gate after device admission
+- [x] User-directed hand-off to Android Accessibility Settings
+- [x] Re-check accessibility service state when Guide resumes
 - [ ] Permission centre showing granted / not granted / Settings required
-- [ ] Accessibility disclosure and user-directed Settings flow
+- [ ] Accessibility setup and vendor Settings navigation validation on OPPO ColorOS
 
 ## Phase 2 — local Qwen model package
 - [x] ModelScope repository file-list discovery for Qwen3.5-4B-MNN.
@@ -31,25 +35,38 @@
 - [ ] Verify the model's exact tokenizer and auxiliary-file requirements on-device.
 - [x] Pin official MNN 3.6.2 source and build its Android ARM64 runtime in CI.
 - [x] Add JNI bridge and Kotlin AssistantEngine adapter.
-- [x] Replace the fake preview reply path with local MNN generation once the model is installed.
+- [x] Connect local text inference to the chat UI.
 - [ ] Verify first model load, multi-turn quality and thermal behavior on OPPO Find X6 Pro.
 
 ## Phase 3 — local Qwen inference
-- [ ] Verify current MNN-LLM Android runtime and supported model formats
-- [ ] Select a compatible small Qwen model for device testing
-- [ ] Model catalogue, resumable download and SHA-256 verification
-- [ ] Offline inference connected to the chat UI
-- [ ] Measure RAM, cold start, token throughput, thermal behavior and install size
+- [x] Enable the MNN Omni build required for visual model inference.
+- [x] Add an in-memory PNG → MNN image decoder → MultimodalPrompt bridge.
+- [x] Clear temporary screenshot byte buffers and best-effort overwrite decoded image tensor.
+- [ ] Verify actual screenshot understanding using the official Qwen3.5-4B-MNN visual assets on device.
+- [ ] Measure vision latency and memory use on OPPO Find X6 Pro.
+- [ ] Benchmark OpenCL vs CPU backend and select a stable default.
+- [ ] Add token-by-token streaming.
 
 ## Phase 4 — phone assistant tools
-- [ ] App launching and system settings intents
-- [ ] User-approved accessibility actions
+- [x] Launch one or multiple installed apps through Android Launcher intents.
+- [x] Set alarms and timers through Android AlarmClock intents.
+- [x] Open supported Android Settings pages through system intents.
+- [x] Read the active app accessibility node tree on explicit in-app tasks.
+- [x] Execute limited node click, long-click, scroll and text-entry actions.
+- [x] Add coordinate tap and swipe fallback for screens with no usable nodes.
+- [ ] Validate app visibility resolution across OPPO/ColorOS and other Android launchers.
+- [ ] Add broader system capability adapters (calendar, contacts, media and other APIs) only when their scopes and confirmations are implemented.
 - [ ] Voice input and output
 - [ ] Document import and basic TXT/Markdown/PDF operations
 - [ ] Map search and navigation hand-off
 
 ## Phase 5 — reliability and release
+- [x] Automatic APK-only preview GitHub Releases after successful CI builds.
 - [ ] Conversation storage and user-controlled memory
 - [ ] Model lifecycle and storage cleanup
-- [ ] Release signing and versioned GitHub Releases
+- [ ] Release signing and versioned production GitHub Releases
+- [ ] Review accessibility-service distribution policy before any app-store submission.
 - [ ] Review icon, trademark and third-party asset rights before distribution
+
+## Validation note
+Items marked implemented are code-path implementations, not claims of verified end-to-end behavior. CI compilation, model download, MNN visual inference, gestures, ColorOS behavior and thermal performance must still be validated on physical hardware.
