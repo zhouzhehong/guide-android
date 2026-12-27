@@ -81,13 +81,20 @@ jobs:
           chmod 600 "$KEYSTORE"
           # Validate the store password separately so CI reports the actual failing layer.
           KEYTOOL_DIAG="$RUNNER_TEMP/guide-keytool-diagnostic.log"
-          if ! keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" >/dev/null 2>"$KEYTOOL_DIAG"; then
+          if ! keytool -list -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" >"$KEYTOOL_DIAG" 2>&1; then
             if grep -Eqi 'password was incorrect|tampered with' "$KEYTOOL_DIAG"; then
               echo "Signing diagnostic: the keystore rejected GUIDE_RELEASE_STORE_PASSWORD."
-            elif grep -Eqi 'unrecognized keystore format|invalid keystore format' "$KEYTOOL_DIAG"; then
+            elif grep -Eqi 'unrecognized keystore format|invalid keystore format|not a valid keystore' "$KEYTOOL_DIAG"; then
               echo "Signing diagnostic: decoded file is not a supported Java keystore."
             else
-              echo "Signing diagnostic: Java could not open the keystore; check store password and file integrity."
+              echo "Signing diagnostic: keytool could not open the decoded keystore. Safe error detail follows:"
+              DIAG_TEXT="$(head -n 3 "$KEYTOOL_DIAG")"
+              for SECRET_VALUE in "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" "$KEYSTORE_BASE64"; do
+                if [[ -n "$SECRET_VALUE" ]]; then
+                  DIAG_TEXT="${DIAG_TEXT//"$SECRET_VALUE"/[REDACTED]}"
+                fi
+              done
+              printf '%s\\n' "$DIAG_TEXT"
             fi
             rm -f "$KEYTOOL_DIAG"
             exit 1
