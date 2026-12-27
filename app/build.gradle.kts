@@ -48,8 +48,9 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            if (guideSigningReady) {
+                signingConfig = signingConfigs.getByName("guideRelease")
+            }
         }
         release {
             if (guideSigningReady) {
