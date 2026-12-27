@@ -62,7 +62,7 @@ jobs:
           path: |
             third_party/MNN/project/android/build_64
             app/src/main/jniLibs/arm64-v8a/libMNN.so
-          key: guide-mnn-3.6.2-ndk27.2-opencl-llm-arm64-v1
+          key: guide-mnn-3.6.2-ndk27.2-opencl-llm-omni-arm64-v2
 
       - name: Build official Alibaba MNN 3.6.2 runtime
         shell: bash
@@ -75,6 +75,7 @@ jobs:
           bash ../build_64.sh \
             -DANDROID_STL=c++_shared \
             -DMNN_BUILD_LLM=ON \
+            -DMNN_BUILD_LLM_OMNI=ON \
             -DMNN_BUILD_OPENCV=OFF \
             -DMNN_IMGCODECS=OFF \
             -DMNN_OPENCL=ON \
@@ -115,7 +116,12 @@ jobs:
       - name: Build signed Release APK
         shell: bash
         run: |
-          RELEASE_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "$GUIDE_VERSION_NAME"
+          RELEASE_VERSION_CODE=$((VERSION_MAJOR * 1000000 + VERSION_MINOR * 1000 + VERSION_PATCH))
+          if (( RELEASE_VERSION_CODE <= 0 || RELEASE_VERSION_CODE > 2100000000 )); then
+            echo "Version tag produces an invalid Android versionCode: $RELEASE_VERSION_CODE"
+            exit 1
+          fi
           gradle --no-daemon \
             -PguideVersionName="$GUIDE_VERSION_NAME" \
             -PguideVersionCode="$RELEASE_VERSION_CODE" \
@@ -123,8 +129,7 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
-          sha256sum "$APK" > "$APK.sha256"
-          ls -lh "$APK" "$APK.sha256"
+          ls -lh "$APK"
 
       - name: Create or update GitHub Release
         env:
@@ -140,15 +145,14 @@ jobs:
           - Qwen3.5-4B-MNN model weights are downloaded separately; they are not bundled in this APK.
           - Install only on supported, non-rooted devices that meet Guide's device requirements.
 
-          Verify the APK with the attached SHA-256 checksum before installation.
+          Preview and release builds use the same application ID and persistent signing certificate.
           EOF
           APK="app/build/outputs/apk/release/app-release.apk"
-          CHECKSUM="$APK.sha256"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$APK" "$CHECKSUM" --clobber
+            gh release upload "$RELEASE_TAG" "$APK" --clobber
             gh release edit "$RELEASE_TAG" --title "Guide $RELEASE_TAG" --notes-file "$NOTES"
           else
-            gh release create "$RELEASE_TAG" "$APK" "$CHECKSUM" \
+            gh release create "$RELEASE_TAG" "$APK" \
               --title "Guide $RELEASE_TAG" \
               --notes-file "$NOTES" \
               --verify-tag
