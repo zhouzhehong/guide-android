@@ -3,6 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val guideKeystorePath = providers.environmentVariable("GUIDE_RELEASE_KEYSTORE_PATH").orNull
+val guideStorePassword = providers.environmentVariable("GUIDE_RELEASE_STORE_PASSWORD").orNull
+val guideKeyAlias = providers.environmentVariable("GUIDE_RELEASE_KEY_ALIAS").orNull
+val guideKeyPassword = providers.environmentVariable("GUIDE_RELEASE_KEY_PASSWORD").orNull
+val guideSigningReady = listOf(
+    guideKeystorePath,
+    guideStorePassword,
+    guideKeyAlias,
+    guideKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "app.guide.assistant"
     compileSdk = 37
@@ -11,8 +22,8 @@ android {
         applicationId = "app.guide.assistant"
         minSdk = 37
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = providers.gradleProperty("guideVersionCode").orElse("4").get().toInt()
+        versionName = providers.gradleProperty("guideVersionName").orElse("0.4.0").get()
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
@@ -24,12 +35,26 @@ android {
 
     ndkVersion = "27.2.12479018"
 
+    signingConfigs {
+        create("guideRelease") {
+            if (guideSigningReady) {
+                storeFile = file(requireNotNull(guideKeystorePath))
+                storePassword = guideStorePassword
+                keyAlias = guideKeyAlias
+                keyPassword = guideKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
         release {
+            if (guideSigningReady) {
+                signingConfig = signingConfigs.getByName("guideRelease")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
