@@ -94,14 +94,20 @@ jobs:
       - name: Prepare release signing key
         shell: bash
         env:
-          KEYSTORE_BASE64: ${{ secrets.GUIDE_RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.GUIDE_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.GUIDE_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.GUIDE_RELEASE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [[ -z "${!name}" ]]; then
-              echo "Missing required GitHub Actions secret: GUIDE_RELEASE_${name/KEYSTORE_BASE64/KEYSTORE_BASE64}"
+              case "$name" in
+                KEYSTORE_BASE64) SECRET_NAME="ANDROID_KEYSTORE_BASE64" ;;
+                STORE_PASSWORD) SECRET_NAME="ANDROID_KEYSTORE_PASSWORD" ;;
+                KEY_ALIAS) SECRET_NAME="ANDROID_KEY_ALIAS" ;;
+                KEY_PASSWORD) SECRET_NAME="ANDROID_KEY_PASSWORD" ;;
+              esac
+              echo "Missing GitHub Actions secret: $SECRET_NAME"
               exit 1
             fi
           done
