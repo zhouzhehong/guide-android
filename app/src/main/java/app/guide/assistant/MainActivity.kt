@@ -4,9 +4,14 @@ import app.guide.assistant.security.DeviceGateScreen
 import app.guide.assistant.security.DevicePreflight
 import app.guide.assistant.security.PreflightLoadingScreen
 import app.guide.assistant.model.ModelManagerDialog
+import app.guide.assistant.model.ModelScopeModelInstaller
+import app.guide.assistant.model.MnnLocalEngine
 
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -98,15 +103,66 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val previewReply = stringResource(R.string.prototype_reply)
+    val appContext = LocalContext.current.applicationContext
+    val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
+    val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
+    var generating by remember { mutableStateOf(false) }
+    val thinkingLabel = stringResource(R.string.thinking_label)
+    val missingModelReply = stringResource(R.string.model_required_reply)
+    val generationErrorPrefix = stringResource(R.string.generation_error_prefix)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            engineState.value?.close()
+            engineState.value = null
+        }
+    }
 
     fun send() {
         val value = text.trim()
-        if (value.isNotEmpty()) {
-            messages.add(ChatMessage(nextId++, true, value))
-            messages.add(ChatMessage(nextId++, false, previewReply))
-            text = ""
-            scope.launch { listState.animateScrollToItem(messages.lastIndex) }
+        if (value.isEmpty() || generating) return
+
+        text = ""
+        messages.add(ChatMessage(nextId++, true, value))
+        val assistantMessageId = nextId++
+        messages.add(ChatMessage(assistantMessageId, false, thinkingLabel))
+        generating = true
+
+        scope.launch {
+            try {
+                if (!modelInstaller.isInstalled()) {
+                    val index = messages.indexOfFirst { it.id == assistantMessageId }
+                    if (index >= 0) messages[index] = ChatMessage(assistantMessageId, false, missingModelReply)
+                    showModel = true
+                } else {
+                    var activeEngine = engineState.value
+                    if (activeEngine == null || !activeEngine.isReady) {
+                        activeEngine = MnnLocalEngine(File(modelInstaller.modelDirectoryPath()))
+                        activeEngine.load()
+                        engineState.value = activeEngine
+                    }
+                    val answer = activeEngine.generate(value).text
+                    val index = messages.indexOfFirst { it.id == assistantMessageId }
+                    if (index >= 0) {
+                        messages[index] = ChatMessage(
+                            assistantMessageId,
+                            false,
+                            answer.ifBlank { generationErrorPrefix + "Empty model response." }
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                val detail = error.message?.take(180)?.let { ": $it" }.orEmpty()
+                val index = messages.indexOfFirst { it.id == assistantMessageId }
+                if (index >= 0) {
+                    messages[index] = ChatMessage(assistantMessageId, false, generationErrorPrefix + detail)
+                }
+                engineState.value?.close()
+                engineState.value = null
+            } finally {
+                generating = false
+                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+            }
         }
     }
 
@@ -162,7 +218,13 @@ private fun GuideRoot(showWelcome: Boolean, onSetupFinished: () -> Unit) {
     }
 
     if (showModel) {
-        ModelManagerDialog(onDismiss = { showModel = false })
+        ModelManagerDialog(
+            onDismiss = { showModel = false },
+            onModelDeleting = {
+                engineState.value?.close()
+                engineState.value = null
+            }
+        )
     }
     if (showAccess) {
         InfoDialog(

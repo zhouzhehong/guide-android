@@ -13,3 +13,5 @@ git clone --recurse-submodules https://github.com/zhouzhehong/guide-android.git
 ```
 
 The initial build still requires CI validation and OPPO Find X6 Pro testing. It is not a verified performance guarantee.
+
+The Compose chat UI now calls `MnnLocalEngine` after confirming the model package is installed. Model load and generation run on an IO dispatcher. The initial JNI adapter is synchronous at the generation boundary, so answers appear when a complete response is returned; token-by-token streaming is a follow-up enhancement.

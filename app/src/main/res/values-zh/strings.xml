@@ -33,7 +33,7 @@
     <string name="model_dialog_title">Qwen3.5-4B-MNN</string>
     <string name="model_dialog_source">阿里 MNN 官方适配 · ModelScope</string>
     <string name="model_dialog_size">完整模型文件 · 约 2.85GB</string>
-    <string name="model_dialog_notice">模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载期间请保持指南运行。当前推理引擎尚未接入。</string>
+    <string name="model_dialog_notice">模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载期间请保持指南运行。首次发送消息时，指南会在本机加载模型。</string>
     <string name="model_dialog_installed">模型文件已下载并通过校验。</string>
     <string name="model_dialog_not_installed">尚未安装模型。</string>
     <string name="model_dialog_checking">正在检查模型文件……</string>
@@ -43,4 +43,7 @@
     <string name="model_dialog_close">关闭</string>
     <string name="model_dialog_error">下载未能完成。请检查网络后重试；已经完成的文件会尽量保留并续传。</string>
     <string name="model_dialog_ready_runtime">模型文件已准备好 · 推理引擎待接入</string>
+    <string name="thinking_label">正在思考……</string>
+    <string name="model_required_reply">请先通过“模型”入口下载 Qwen3.5-4B-MNN，然后即可开始本地对话。</string>
+    <string name="generation_error_prefix">本地模型暂时无法生成回答</string>
 </resources>

@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
-fun ModelManagerDialog(onDismiss: () -> Unit) {
+fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) {
     val context = LocalContext.current
     val isChinese = LocalConfiguration.current.locales[0].language.startsWith("zh")
     val installer = remember { ModelScopeModelInstaller(context.applicationContext) }
@@ -120,6 +120,7 @@ fun ModelManagerDialog(onDismiss: () -> Unit) {
                 ) { Text(if (isChinese) "下载模型" else "Download model") }
             } else if (installed && !downloading) {
                 TextButton(onClick = {
+                    onModelDeleting()
                     scope.launch {
                         installer.delete()
                         installed = false

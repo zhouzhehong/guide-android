@@ -34,7 +34,7 @@
     <string name="model_dialog_title">Qwen3.5-4B-MNN</string>
     <string name="model_dialog_source">Official MNN conversion · ModelScope</string>
     <string name="model_dialog_size">Full model package · approximately 2.85 GB</string>
-    <string name="model_dialog_notice">Model files are stored in Guide\'s private app storage, separate from the APK. Keep Guide open while downloading. The inference runtime is not connected yet.</string>
+    <string name="model_dialog_notice">Model files are stored in Guide\'s private app storage, separate from the APK. Keep Guide open while downloading. The model loads locally the first time you send a message.</string>
     <string name="model_dialog_installed">Model files are installed and verified.</string>
     <string name="model_dialog_not_installed">The model is not installed.</string>
     <string name="model_dialog_checking">Checking model files…</string>
@@ -44,4 +44,7 @@
     <string name="model_dialog_close">Close</string>
     <string name="model_dialog_error">The download could not be completed. Check your connection and try again. Completed files will be reused when possible.</string>
     <string name="model_dialog_ready_runtime">Model package ready · Runtime integration pending</string>
+    <string name="thinking_label">Thinking…</string>
+    <string name="model_required_reply">Download Qwen3.5-4B-MNN from the Model button before starting a local conversation.</string>
+    <string name="generation_error_prefix">The local model could not respond</string>
 </resources>

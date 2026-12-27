@@ -28,7 +28,10 @@
 - [x] Repository SHA-256 verification when metadata supplies a SHA-256.
 - [x] Required language and vision package-file presence checks.
 - [ ] Run a real full-download and checksum verification on Find X6 Pro.
-- [ ] Connect the official MNN native runtime and test model loading.
+- [x] Pin official MNN 3.6.2 source and build its Android ARM64 runtime in CI.
+- [x] Add JNI bridge and Kotlin AssistantEngine adapter.
+- [x] Replace the fake preview reply path with local MNN generation once the model is installed.
+- [ ] Verify first model load, multi-turn quality and thermal behavior on OPPO Find X6 Pro.
 
 ## Phase 3 — local Qwen inference
 - [ ] Verify current MNN-LLM Android runtime and supported model formats
