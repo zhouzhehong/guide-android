@@ -79,7 +79,8 @@ class GuideAccessibilityService : AccessibilityService() {
 
             return enabled.split(':').any { flattened ->
                 val component = ComponentName.unflattenFromString(flattened)
-                component?.packageName == context.packageName &&
+                component != null &&
+                    component.packageName == context.packageName &&
                     component.className == GuideAccessibilityService::class.java.name
             }
         }
