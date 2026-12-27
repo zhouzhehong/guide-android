@@ -22,7 +22,7 @@ import java.util.Locale
 class ModelScopeModelInstaller(context: Context) {
     private val modelRoot = File(context.filesDir, "models/qwen3.5-4b-mnn")
     private val marker = File(modelRoot, ".guide-model-complete")
-    private val repositoryId = "taobao-mnn/Qwen3.5-4B-MNN"
+    private val repositoryId = "MNN/Qwen3.5-4B-MNN"
     private val revision = "master"
     private val listingUrl =
         "https://modelscope.cn/api/v1/models/$repositoryId/repo/files?Revision=$revision&Recursive=true"
@@ -88,7 +88,7 @@ class ModelScopeModelInstaller(context: Context) {
     private data class RemoteFile(val path: String, val size: Long, val sha256: String?)
 
     private fun fetchFileList(): List<RemoteFile> {
-        val connection = openGet(listingUrl)
+        val connection = openGet(listingUrl, requestLabel = "ModelScope file-list request")
         try {
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(body)
@@ -152,7 +152,11 @@ class ModelScopeModelInstaller(context: Context) {
         val encodedPath = URLEncoder.encode(remote.path, "UTF-8")
         val downloadUrl = "https://modelscope.cn/api/v1/models/$repositoryId/repo" +
             "?Revision=$revision&FilePath=$encodedPath"
-        val connection = openGet(downloadUrl, offset.takeIf { it > 0L })
+        val connection = openGet(
+            downloadUrl,
+            offset.takeIf { it > 0L },
+            "ModelScope download for ${remote.path}"
+        )
         try {
             val status = connection.responseCode
             val append = status == HttpURLConnection.HTTP_PARTIAL
@@ -207,7 +211,11 @@ class ModelScopeModelInstaller(context: Context) {
         return actual.equals(expected, ignoreCase = true)
     }
 
-    private fun openGet(url: String, rangeStart: Long? = null): HttpURLConnection {
+    private fun openGet(
+        url: String,
+        rangeStart: Long? = null,
+        requestLabel: String = "ModelScope request"
+    ): HttpURLConnection {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 30_000
@@ -220,7 +228,7 @@ class ModelScopeModelInstaller(context: Context) {
         val status = connection.responseCode
         if (status !in 200..299) {
             connection.disconnect()
-            throw IOException("ModelScope request failed (HTTP $status).")
+            throw IOException("$requestLabel failed (HTTP $status).")
         }
         return connection
     }
