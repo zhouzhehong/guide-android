@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Path
+import android.accessibilityservice.GestureDescription
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Display
@@ -181,6 +183,43 @@ class GuideAccessibilityService : AccessibilityService() {
 
     fun performGlobalBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
+    fun performTap(x: Float, y: Float): Boolean {
+        val metrics = resources.displayMetrics
+        if (x !in 0f..metrics.widthPixels.toFloat() ||
+            y !in 0f..metrics.heightPixels.toFloat()
+        ) return false
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 90))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun performSwipe(
+        startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long
+    ): Boolean {
+        val metrics = resources.displayMetrics
+        val maxX = metrics.widthPixels.toFloat()
+        val maxY = metrics.heightPixels.toFloat()
+        val coordinates = listOf(startX, startY, endX, endY)
+        if (coordinates.any { !it.isFinite() } ||
+            startX !in 0f..maxX || endX !in 0f..maxX ||
+            startY !in 0f..maxY || endY !in 0f..maxY
+        ) return false
+        val path = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(
+                GestureDescription.StrokeDescription(
+                    path, 0, durationMs.coerceIn(120L, 1_500L)
+                )
+            )
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
     /**
      * The image exists as a RAM byte array only. It is zero-filled after the consumer returns.
      */
@@ -208,9 +247,9 @@ class GuideAccessibilityService : AccessibilityService() {
                                 wrappedBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
                                 softwareBitmap = wrappedBitmap?.copy(Bitmap.Config.ARGB_8888, false)
                                 softwareBitmap?.let { bitmap ->
-                                    ByteArrayOutputStream().use { output ->
+                                    WipingByteArrayOutputStream().use { output ->
                                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-                                        output.toByteArray()
+                                        output.copyAndWipe()
                                     }
                                 }
                             } catch (_: Exception) {
@@ -234,4 +273,19 @@ class GuideAccessibilityService : AccessibilityService() {
                 if (continuation.isActive) continuation.resume(null)
             }
         }
+}
+
+
+private class WipingByteArrayOutputStream : ByteArrayOutputStream() {
+    fun copyAndWipe(): ByteArray {
+        val result = toByteArray()
+        buf.fill(0)
+        reset()
+        return result
+    }
+
+    override fun close() {
+        buf.fill(0)
+        reset()
+    }
 }

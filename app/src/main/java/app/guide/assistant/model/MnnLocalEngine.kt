@@ -13,7 +13,10 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
 
     suspend fun load() = withContext(Dispatchers.IO) {
         check(!isReady) { "MNN model is already loaded." }
-        val required = listOf("config.json", "llm.mnn", "llm.mnn.json", "llm.mnn.weight", "llm_config.json", "tokenizer.txt")
+        val required = listOf(
+            "config.json", "llm.mnn", "llm.mnn.json", "llm.mnn.weight",
+            "llm_config.json", "tokenizer.txt", "visual.mnn", "visual.mnn.weight"
+        )
         check(required.all { File(modelDirectory, it).isFile }) { "The Qwen3.5-4B-MNN model package is incomplete." }
         val handle = MnnNative.nativeCreate(
             File(modelDirectory, "config.json").absolutePath,
@@ -48,6 +51,14 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
         AssistantReply(MnnNative.nativeGenerate(handle, prompt, 1024))
     }
 
+    suspend fun understandScreenshot(task: String, pngBytes: ByteArray): String = withContext(Dispatchers.IO) {
+        val handle = nativeHandle
+        check(handle != 0L) { "The local model is not loaded." }
+        require(pngBytes.isNotEmpty()) { "Screenshot is empty." }
+        require(pngBytes.size <= 16 * 1024 * 1024) { "Screenshot exceeds the in-memory safety limit." }
+        MnnNative.nativeGenerateWithImage(handle, task, pngBytes, 512)
+    }
+
     suspend fun reset() = withContext(Dispatchers.IO) {
         val handle = nativeHandle
         if (handle != 0L) MnnNative.nativeReset(handle)
@@ -66,6 +77,7 @@ internal object MnnNative {
     }
     external fun nativeCreate(configPath: String, systemPrompt: String): Long
     external fun nativeGenerate(handle: Long, userText: String, maxNewTokens: Int): String
+    external fun nativeGenerateWithImage(handle: Long, userText: String, pngBytes: ByteArray, maxNewTokens: Int): String
     external fun nativeReset(handle: Long)
     external fun nativeRelease(handle: Long)
 }

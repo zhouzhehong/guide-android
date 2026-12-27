@@ -138,22 +138,39 @@ class GuideActionDispatcher(context: Context) {
 
         var snapshot: AccessibilityWindowSnapshot = service?.readActiveWindowSnapshot()
             ?: return "无障碍服务无法读取当前窗口，请确认目标应用仍在前台。"
-        if (snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0) {
-            return "当前应用没有提供可用的无障碍节点文字。截图备用采集接口已准备，但 MNN 视觉理解链路尚未接通，因此没有获取或保存截图，也没有伪造识别结果。"
+        if (isConsequentialTask(task)) {
+            return "这项请求涉及发送、付款、购买、删除或账号安全操作。指南不会自动提交这类操作，请你在目标应用中亲自确认。"
+        }
+
+        var visualFallback = snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+        var visualDescription: String? = null
+        if (visualFallback) {
+            visualDescription = service?.withEphemeralScreenshot { png ->
+                engine.understandScreenshot(task, png)
+            }
+            if (visualDescription.isNullOrBlank()) {
+                return "当前应用没有提供可用的节点文字，系统截图也无法取得或视觉模型未能识别。截图没有保存到文件。"
+            }
         }
 
         repeat(6) {
             val prompt = buildString {
                 appendLine("用户希望在当前 Android 应用中完成：")
                 appendLine(task)
-                appendLine("当前前台应用包名：${snapshot.packageName}")
-                appendLine("当前无障碍节点树 JSON：")
-                appendLine(snapshot.toModelJson())
-                appendLine("请只根据节点规划下一步，只输出严格 JSON：")
+                if (!visualFallback) {
+                    appendLine("当前前台应用包名：${snapshot.packageName}")
+                    appendLine("当前无障碍节点树 JSON：")
+                    appendLine(snapshot.toModelJson())
+                } else {
+                    appendLine("无障碍节点不可用，以下内容来自本轮临时截图的本地视觉理解：")
+                    appendLine(visualDescription.orEmpty())
+                }
+                appendLine("只输出严格 JSON，且每次只执行一个最小动作：")
                 appendLine("""{"guide_actions":[{"type":"click_node","path":"0.1"}],"message":"状态","done":false}""")
-                appendLine("每次只给一个节点操作。支持 click_node、long_click_node、scroll_forward、scroll_backward、set_text、global_back。")
-                appendLine("不要尝试发送消息、支付、转账、购买、删除、提交订单或修改账号安全设置。")
-                appendLine("若任务完成，返回空 guide_actions 并设置 done=true。")
+                appendLine("有节点时可用 click_node、long_click_node、scroll_forward、scroll_backward、set_text、global_back。")
+                appendLine("只有视觉兜底模式可用 tap_at {x,y} 或 swipe {start_x,start_y,end_x,end_y,duration_ms}，坐标按屏幕像素。")
+                appendLine("不要发送消息、支付、转账、购买、删除、提交订单或修改账号安全设置。")
+                appendLine("若任务完成，返回空 guide_actions，并设置 done=true。")
             }
 
             val next = parseEnvelope(engine.generate(prompt).text)
@@ -168,22 +185,52 @@ class GuideActionDispatcher(context: Context) {
                 "scroll_backward" -> service?.performNodeAction(step.optString("path"), "scroll_backward") == true
                 "set_text" -> service?.performNodeAction(step.optString("path"), "set_text", step.optString("text")) == true
                 "global_back" -> service?.performGlobalBack() == true
+                "tap_at" -> service?.performTap(
+                    step.optDouble("x", -1.0).toFloat(),
+                    step.optDouble("y", -1.0).toFloat()
+                ) == true
+                "swipe" -> service?.performSwipe(
+                    step.optDouble("start_x", -1.0).toFloat(),
+                    step.optDouble("start_y", -1.0).toFloat(),
+                    step.optDouble("end_x", -1.0).toFloat(),
+                    step.optDouble("end_y", -1.0).toFloat(),
+                    step.optLong("duration_ms", 400L)
+                ) == true
                 else -> false
             }
             if (!succeeded) {
-                return "界面操作已停止：控件不存在、不可操作，或属于需要用户亲自确认的敏感操作。"
+                return "界面操作已停止：控件不存在、不可操作，或系统没有接受该手势。"
             }
             if (next.done) return next.message.ifBlank { "已完成请求的界面操作。" }
 
-            delay(550)
+            delay(650)
             service = GuideAccessibilityService.current()
             snapshot = service?.readActiveWindowSnapshot()
                 ?: return "操作后无法重新读取当前窗口，已停止。"
-            if (snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0) {
-                return "当前页面不再提供可用节点文字。截图视觉识别尚未接通，已停止且未保存屏幕图像。"
+            visualFallback = snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+            if (visualFallback) {
+                visualDescription = service?.withEphemeralScreenshot { png ->
+                    engine.understandScreenshot(task, png)
+                }
+                if (visualDescription.isNullOrBlank()) {
+                    return "操作后页面没有提供可用节点信息，截图备用通道也无法识别，已停止。临时截图未写入文件。"
+                }
+            } else {
+                visualDescription = null
             }
         }
         return "已达到单次操作步数上限，已停止操作。"
+    }
+
+    private fun isConsequentialTask(task: String): Boolean {
+        val value = task.lowercase()
+        val terms = listOf(
+            "发送", "发消息", "发布", "付款", "支付", "转账", "购买", "下单",
+            "删除", "清空", "注销", "改密码", "修改密码", "send message", "post",
+            "pay", "payment", "transfer", "purchase", "delete", "remove account",
+            "change password"
+        )
+        return terms.any { value.contains(it) }
     }
 
     private data class ActionEnvelope(

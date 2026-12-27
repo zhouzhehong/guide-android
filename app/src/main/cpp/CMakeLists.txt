@@ -18,6 +18,7 @@ add_library(guide_mnn_jni SHARED guide_mnn_jni.cpp)
 target_include_directories(guide_mnn_jni PRIVATE
     "${MNN_SOURCE_ROOT}/include"
     "${MNN_SOURCE_ROOT}/transformers/llm/engine/include"
+    "${MNN_SOURCE_ROOT}/tools/cv/include"
 )
 target_compile_features(guide_mnn_jni PRIVATE cxx_std_17)
 target_compile_options(guide_mnn_jni PRIVATE -O3 -fvisibility=hidden)

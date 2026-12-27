@@ -59,8 +59,7 @@ jobs:
           bash ../build_64.sh \
             -DANDROID_STL=c++_shared \
             -DMNN_BUILD_LLM=ON \
-            -DMNN_BUILD_OPENCV=OFF \
-            -DMNN_IMGCODECS=OFF \
+            -DMNN_BUILD_LLM_OMNI=ON \
             -DMNN_OPENCL=ON \
             -DMNN_ARM82=ON \
             -DMNN_SEP_BUILD=OFF \
