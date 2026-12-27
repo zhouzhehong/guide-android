@@ -1,0 +1,106 @@
+name: Publish Preview APK
+
+on:
+  # Bootstrap the first preview release when this workflow is added.
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-preview-release.yml"
+  # Publish every successful Android APK build automatically.
+  workflow_run:
+    workflows: ["Android APK"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: guide-preview-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish APK-only preview release
+    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select successful Android build
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            RUN_ID="$WORKFLOW_RUN_ID"
+          else
+            RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          fi
+          if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
+            echo "No successful Android APK workflow run was found."
+            exit 1
+          fi
+          RUN_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          CONCLUSION="$(jq -r '.conclusion' <<< "$RUN_JSON")"
+          if [[ "$CONCLUSION" != "success" ]]; then
+            echo "Selected Android build did not succeed: $CONCLUSION"
+            exit 1
+          fi
+          RUN_NUMBER="$(jq -r '.run_number' <<< "$RUN_JSON")"
+          HEAD_SHA="$(jq -r '.head_sha' <<< "$RUN_JSON")"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "run_number=$RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "Publishing successful Android build #$RUN_NUMBER ($HEAD_SHA)."
+
+      - name: Download APK artifact only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.build.outputs.run_id }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/guide-preview"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name guide-debug-apk --dir "$RUNNER_TEMP/guide-preview"
+          APK="$(find "$RUNNER_TEMP/guide-preview" -type f -name app-debug.apk -print -quit)"
+          if [[ -z "$APK" || ! -s "$APK" ]]; then
+            echo "The successful build did not contain app-debug.apk."
+            exit 1
+          fi
+          cp "$APK" "$RUNNER_TEMP/Guide-preview.apk"
+          ls -lh "$RUNNER_TEMP/Guide-preview.apk"
+
+      - name: Create preview release with APK as the only asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ steps.build.outputs.run_number }}
+          HEAD_SHA: ${{ steps.build.outputs.head_sha }}
+        shell: bash
+        run: |
+          TAG="preview-build-$RUN_NUMBER"
+          NOTES="$RUNNER_TEMP/guide-preview-notes.md"
+          cat > "$NOTES" <<EOF
+          # Guide Preview Build $RUN_NUMBER
+
+          - Build: Android APK workflow #$RUN_NUMBER
+          - Commit: $HEAD_SHA
+          - Android 17 (API 37) or later
+          - ARM64 only
+          - Qwen3.5-4B-MNN model files are downloaded separately and are not bundled in this APK.
+          - This is a debug preview APK for device testing, not a production-signed release.
+
+          The release contains only the APK. No source archive, checksum file, or model weights are attached.
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/Guide-preview.apk" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Guide Preview Build $RUN_NUMBER" --notes-file "$NOTES" --prerelease
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/Guide-preview.apk" \
+              --repo "$GITHUB_REPOSITORY" --title "Guide Preview Build $RUN_NUMBER" \
+              --notes-file "$NOTES" --prerelease --target "$HEAD_SHA"
+          fi
