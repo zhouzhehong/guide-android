@@ -50,7 +50,7 @@ object DevicePreflight {
     private val riskPaths = listOf(
         "/system/bin/su", "/system/xbin/su", "/sbin/su", "/vendor/bin/su",
         "/product/bin/su", "/system/app/Superuser.apk", "/system/priv-app/Superuser.apk",
-        "/data/local/bin/su", "/data/local/xbin/su", "/data/adb",
+        "/data/local/bin/su", "/data/local/xbin/su",
         "/data/adb/magisk", "/data/adb/modules", "/data/adb/modules_update",
         "/data/adb/service.d", "/data/adb/post-fs-data.d", "/data/adb/ksu",
         "/data/adb/ap", "/data/adb/lspd", "/sbin/.magisk"
@@ -168,11 +168,20 @@ object DevicePreflight {
         lines += "Build.TAGS test-keys: " + testKeys
         if (testKeys) findings += "Build.TAGS contains test-keys"
 
+        // /data/adb is a shared data location used by several tools and may remain
+        // on otherwise stock devices. Its existence alone is not evidence of active
+        // Root, and must never block startup. More specific framework paths below
+        // remain monitored as heuristic indicators.
+        val adbDataDirectoryExists = runCatching { File("/data/adb").exists() }
+            .getOrDefault(false)
+        lines += "Generic /data/adb directory exists: " + adbDataDirectoryExists +
+            " (informational only; not an admission rule)"
+
         riskPaths.forEach { path ->
             val exists = runCatching { File(path).exists() }.getOrDefault(false)
             if (exists) findings += "Known Root path exists: " + path
         }
-        lines += "Root path scan: " + riskPaths.size + " paths checked; matches=" +
+        lines += "Root path scan: " + riskPaths.size + " specific paths checked; matches=" +
             findings.count { it.startsWith("Known Root path exists:") }
         findings.filter { it.startsWith("Known Root path exists:") }
             .forEach { lines += it }
