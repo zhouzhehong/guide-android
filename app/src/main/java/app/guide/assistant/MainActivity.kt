@@ -10,7 +10,6 @@ import app.guide.assistant.model.ModelManagerDialog
 import app.guide.assistant.model.ModelScopeModelInstaller
 import app.guide.assistant.model.MnnLocalEngine
 
-import android.content.Context
 import android.os.Bundle
 import android.content.Intent
 import android.provider.Settings
@@ -63,8 +62,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("guide", Context.MODE_PRIVATE)
-        val needsSetup = !prefs.getBoolean("setup_complete", false)
         setContent {
             GuideTheme {
                 var preflight by remember { mutableStateOf<app.guide.assistant.security.DevicePreflightResult?>(null) }
@@ -77,13 +74,9 @@ class MainActivity : ComponentActivity() {
                     preflight == null -> PreflightLoadingScreen()
                     preflight?.allowed == false -> DeviceGateScreen(requireNotNull(preflight))
                     else -> GuideRoot(
-                        showWelcome = needsSetup,
                         accessibilityEnabled = accessibilityEnabled.value,
                         onOpenAccessibilitySettings = {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        },
-                        onSetupFinished = {
-                            prefs.edit().putBoolean("setup_complete", true).apply()
                         }
                     )
                 }
@@ -111,12 +104,9 @@ private fun GuideTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun GuideRoot(
-    showWelcome: Boolean,
     accessibilityEnabled: Boolean,
-    onOpenAccessibilitySettings: () -> Unit,
-    onSetupFinished: () -> Unit
+    onOpenAccessibilitySettings: () -> Unit
 ) {
-    var showOnboarding by rememberSaveable { mutableStateOf(showWelcome) }
     var text by rememberSaveable { mutableStateOf("") }
     var showModel by remember { mutableStateOf(false) }
     var showAccess by remember { mutableStateOf(false) }
@@ -190,18 +180,9 @@ private fun GuideRoot(
         }
     }
 
-    if (showOnboarding) {
-        WelcomeScreen(onContinue = { showOnboarding = false })
-        return
-    }
-
     if (!accessibilityEnabled) {
         AccessibilitySetupScreen(onOpenSettings = onOpenAccessibilitySettings)
         return
-    }
-
-    LaunchedEffect(accessibilityEnabled) {
-        onSetupFinished()
     }
 
     Surface(Modifier.fillMaxSize(), color = Canvas) {
@@ -256,81 +237,6 @@ private fun GuideRoot(
             body = stringResource(R.string.access_body),
             onDismiss = { showAccess = false }
         )
-    }
-}
-
-@Composable
-private fun WelcomeScreen(onContinue: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = Canvas) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 26.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                BrandMark()
-                Spacer(Modifier.height(52.dp))
-                Text(
-                    stringResource(R.string.welcome_title),
-                    color = Ink,
-                    fontSize = 34.sp,
-                    lineHeight = 42.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = (-1.0).sp
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    stringResource(R.string.welcome_body),
-                    color = Muted,
-                    fontSize = 16.sp,
-                    lineHeight = 25.sp
-                )
-                Spacer(Modifier.height(38.dp))
-                Text(
-                    stringResource(R.string.setup_title),
-                    color = Ink,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(9.dp))
-                Text(
-                    stringResource(R.string.setup_body),
-                    color = Muted,
-                    fontSize = 14.sp,
-                    lineHeight = 22.sp
-                )
-                Spacer(Modifier.height(24.dp))
-                SetupLine("01", stringResource(R.string.setup_line_one_title), stringResource(R.string.setup_line_one_detail))
-                SetupLine("02", stringResource(R.string.setup_line_two_title), stringResource(R.string.setup_line_two_detail))
-                SetupLine("03", stringResource(R.string.setup_line_three_title), stringResource(R.string.setup_line_three_detail))
-            }
-            Button(
-                onClick = onContinue,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink)
-            ) {
-                Text(stringResource(R.string.continue_label), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SetupLine(number: String, title: String, detail: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(number, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(detail, color = Muted, fontSize = 12.sp)
-        }
     }
 }
 
