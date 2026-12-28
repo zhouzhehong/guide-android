@@ -230,7 +230,7 @@ private fun GuideRoot(
         while (true) {
             accessibilityConnected = GuideAccessibilityService.isConnected()
             recoveryPermissionGranted = AccessibilityRecoveryManager.hasPermission(activityContext)
-            delay(1_500L)
+            delay(3_000L)
         }
     }
 
@@ -382,7 +382,11 @@ private fun GuideRoot(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "无障碍授权仍保留，但系统服务暂未连接。指南会保持后台服务并持续检查连接状态。",
+                        if (recoveryPermissionGranted) {
+                            "无障碍授权仍保留，但系统服务暂未连接。指南会尝试自动修复连接。"
+                        } else {
+                            "无障碍授权仍保留，但系统服务暂未连接。设置一次性 ADB 授权后，指南才能自动修复。"
+                        },
                         color = Muted,
                         fontSize = 11.sp,
                         modifier = Modifier.weight(1f)
