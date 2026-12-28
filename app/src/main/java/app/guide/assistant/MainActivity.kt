@@ -189,6 +189,7 @@ private fun GuideRoot(
     var accessibilityConnected by remember {
         mutableStateOf(GuideAccessibilityService.isConnected())
     }
+    var accessibilityCheckRequest by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(1L) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
@@ -207,10 +208,14 @@ private fun GuideRoot(
         onRefreshPermissionStates()
     }
 
-    LaunchedEffect(accessibilityEnabled) {
-        while (accessibilityEnabled) {
-            accessibilityConnected = GuideAccessibilityService.isConnected()
-            delay(500L)
+    LaunchedEffect(accessibilityEnabled, accessibilityCheckRequest) {
+        if (accessibilityEnabled) {
+            var attempts = 0
+            while (!accessibilityConnected && attempts < 24) {
+                delay(500L)
+                accessibilityConnected = GuideAccessibilityService.isConnected()
+                attempts += 1
+            }
         }
     }
 
@@ -367,8 +372,8 @@ private fun GuideRoot(
                         fontSize = 11.sp,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onOpenAccessibilitySettings) {
-                        Text("检查", color = Muted, fontSize = 11.sp)
+                    TextButton(onClick = { accessibilityCheckRequest += 1 }) {
+                        Text("重新检查", color = Muted, fontSize = 11.sp)
                     }
                 }
             }
