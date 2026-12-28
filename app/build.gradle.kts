@@ -68,7 +68,7 @@ val prepareGuidePingFangFont = tasks.register("prepareGuidePingFangFont") {
                     "PingFang SC Medium font verification failed; refusing to package an unexpected font asset."
                 }
                 check(temporary.renameTo(target)) {
-                    "Could not atomically place the verified MiSans font resource."
+                    "Could not atomically place the verified PingFang SC Medium font resource."
                 }
             } catch (error: Exception) {
                 temporary.delete()
