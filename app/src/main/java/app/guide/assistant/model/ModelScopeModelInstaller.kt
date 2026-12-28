@@ -219,12 +219,13 @@ class ModelScopeModelInstaller(context: Context) {
         }
     }
 
-    private fun hashMatches(file: File, expected: String?): Boolean {
+    private suspend fun hashMatches(file: File, expected: String?): Boolean {
         if (expected.isNullOrBlank()) return true
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buffer = ByteArray(1024 * 1024)
             while (true) {
+                currentCoroutineContext().ensureActive()
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (count > 0) digest.update(buffer, 0, count)
