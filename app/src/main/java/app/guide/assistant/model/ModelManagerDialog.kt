@@ -1,5 +1,10 @@
 package app.guide.assistant.model
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +17,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -38,21 +43,82 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
 
     var checking by remember { mutableStateOf(true) }
     var installed by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
+    var snapshot by remember { mutableStateOf(ModelDownloadStatus.read(context)) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun enqueueDownload() {
+        try {
+            val result = ModelDownloadScheduler.enqueue(context)
+            if (result == android.app.job.JobScheduler.RESULT_SUCCESS) {
+                snapshot = ModelDownloadStatus.read(context)
+                errorMessage = null
+            } else {
+                errorMessage = if (isChinese) "系统未能启动后台下载任务，请重试。" else "Android could not schedule the background download. Please retry."
+            }
+        } catch (exception: Exception) {
+            errorMessage = exception.message?.take(200)
+                ?: exception.javaClass.simpleName
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            enqueueDownload()
+        } else {
+            errorMessage = if (isChinese) {
+                "需要允许“指南”发送通知，系统才能在后台显示下载进度。请在系统设置中开启通知权限。"
+            } else {
+                "Allow Guide to send notifications so Android can show background download progress."
+            }
+        }
+    }
+
+    fun requestNotificationPermissionAndStart() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            enqueueDownload()
+        }
+    }
 
     LaunchedEffect(Unit) {
         installed = withContext(Dispatchers.IO) { installer.isInstalled() }
+        snapshot = ModelDownloadStatus.read(context)
         checking = false
+
+        while (!installed) {
+            delay(800L)
+            snapshot = ModelDownloadStatus.read(context)
+            if (snapshot.status == ModelDownloadStatus.COMPLETED) {
+                installed = withContext(Dispatchers.IO) { installer.isInstalled() }
+            }
+        }
     }
 
-    val ink = Color(0xFF242522)
-    val muted = Color(0xFF777873)
-    val accent = Color(0xFFE9783D)
+    val ink = Color(0xFF242424)
+    val muted = Color(0xFF777777)
+    val neutral = Color(0xFF555555)
+    val active = snapshot.isActive
+
+    val statusText = when (snapshot.status) {
+        ModelDownloadStatus.QUEUED ->
+            if (isChinese) "下载任务已交给 Android 系统，正在等待开始。" else "The download has been handed to Android and is waiting to start."
+        ModelDownloadStatus.RUNNING ->
+            if (isChinese) "正在后台下载。现在可以切换应用或锁屏，通知栏会持续显示进度。" else "Downloading in the background. You can switch apps or lock the screen; the notification keeps updating."
+        ModelDownloadStatus.PAUSED ->
+            if (isChinese) "下载暂时中断，已保留断点。点击继续下载时会从已有文件位置接着下载。" else "The transfer was interrupted. Partial files are kept and will resume when you continue."
+        ModelDownloadStatus.FAILED ->
+            if (isChinese) "上次下载未完成，已保留可续传的文件。点击“继续下载”重试。" else "The previous transfer did not finish. Downloaded data is kept; tap Continue to retry."
+        else ->
+            if (isChinese) "模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载完成后，模型会在本机加载。" else "Model files are stored in Guide's private app storage, separate from the APK, and loaded locally after download."
+    }
 
     AlertDialog(
-        onDismissRequest = { if (!downloading) onDismiss() },
+        onDismissRequest = onDismiss,
         title = {
             Text("Qwen3.5-4B-MNN", color = ink, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
         },
@@ -60,37 +126,52 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (isChinese) "阿里 MNN 官方适配 · ModelScope" else "Official MNN conversion · ModelScope",
-                    color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium
+                    color = neutral, fontSize = 12.sp, fontWeight = FontWeight.Medium
                 )
                 Text(
                     if (isChinese) "完整模型文件约 2.85GB" else "Full model package · approximately 2.85 GB",
                     color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium
                 )
-                Text(
-                    if (isChinese) "模型文件保存在指南的应用私有目录中，与 APK 安装包分开。下载期间请保持指南运行。下载完成后，发送第一条消息时会在本机加载模型。"
-                    else "Model files are stored in Guide's private app storage, separate from the APK. Keep Guide open while downloading. The model is loaded locally when you send your first message.",
-                    color = muted, fontSize = 13.sp, lineHeight = 20.sp
-                )
+                Text(statusText, color = muted, fontSize = 13.sp, lineHeight = 20.sp)
+
                 when {
-                    checking -> Text(if (isChinese) "正在检查模型文件……" else "Checking model files…", color = muted, fontSize = 13.sp)
-                    downloading -> {
-                        Text(if (isChinese) "正在下载模型文件……" else "Downloading model files…", color = muted, fontSize = 13.sp)
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = accent)
-                        Text(String.format(Locale.ROOT, "%.1f%%", progress * 100f), color = muted, fontSize = 12.sp)
+                    checking -> Text(
+                        if (isChinese) "正在检查模型文件……" else "Checking model files…",
+                        color = muted,
+                        fontSize = 13.sp
+                    )
+                    active -> {
+                        LinearProgressIndicator(
+                            progress = { snapshot.progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = neutral
+                        )
+                        Text(
+                            if (snapshot.totalBytes > 0L) {
+                                String.format(Locale.ROOT, "%.1f%%", snapshot.progress * 100f)
+                            } else {
+                                if (isChinese) "正在准备下载…" else "Preparing download…"
+                            },
+                            color = muted,
+                            fontSize = 12.sp
+                        )
                     }
                     installed -> Text(
                         if (isChinese) "模型文件已下载并通过校验。首次对话时会自动加载本地模型。"
                         else "Model files are installed and verified. The local runtime will load them when you start a conversation.",
                         color = Color(0xFF39805E), fontSize = 13.sp, lineHeight = 19.sp
                     )
-                    else -> Text(
-                        if (isChinese) "尚未安装模型。" else "The model is not installed.",
-                        color = muted, fontSize = 13.sp
-                    )
+                    snapshot.status == ModelDownloadStatus.FAILED -> {
+                        Text(
+                            (if (isChinese) "上次失败：" else "Last error: ") + (snapshot.error ?: "Unknown error"),
+                            color = Color(0xFFB44E3C), fontSize = 12.sp, lineHeight = 18.sp
+                        )
+                    }
                 }
+
                 errorMessage?.let { detail ->
                     Text(
-                        (if (isChinese) "下载失败：" else "Download failed: ") + detail,
+                        detail,
                         color = Color(0xFFB44E3C), fontSize = 12.sp, lineHeight = 18.sp
                     )
                 }
@@ -98,41 +179,40 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
         },
         confirmButton = {
             if (!installed && !checking) {
-                Button(
-                    enabled = !downloading,
-                    onClick = {
-                        scope.launch {
-                            downloading = true
-                            errorMessage = null
-                            try {
-                                installer.install { downloaded, total ->
-                                    progress = if (total > 0L) (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
-                                }
-                                installed = true
-                            } catch (exception: Exception) {
-                                errorMessage = exception.message
-                                    ?.take(220)
-                                    ?.ifBlank { null }
-                                    ?: exception.javaClass.simpleName
-                            } finally {
-                                downloading = false
-                            }
-                        }
+                if (active) {
+                    Button(enabled = false, onClick = {}) {
+                        Text(if (isChinese) "后台下载中" else "Downloading")
                     }
-                ) { Text(if (isChinese) "下载模型" else "Download model") }
-            } else if (installed && !downloading) {
+                } else {
+                    Button(onClick = { requestNotificationPermissionAndStart() }) {
+                        Text(
+                            if (
+                                snapshot.status == ModelDownloadStatus.PAUSED ||
+                                snapshot.status == ModelDownloadStatus.FAILED
+                            ) {
+                                if (isChinese) "继续下载" else "Continue download"
+                            } else {
+                                if (isChinese) "下载模型" else "Download model"
+                            }
+                        )
+                    }
+                }
+            } else if (installed && !active && !checking) {
                 TextButton(onClick = {
                     onModelDeleting()
                     scope.launch {
                         installer.delete()
+                        ModelDownloadStatus.write(context, ModelDownloadStatus.IDLE)
                         installed = false
-                        progress = 0f
+                        snapshot = ModelDownloadStatus.read(context)
                     }
-                }) { Text(if (isChinese) "删除模型" else "Delete model", color = Color(0xFFB44E3C)) }
+                }) {
+                    Text(if (isChinese) "删除模型" else "Delete model", color = Color(0xFFB44E3C))
+                }
             }
         },
         dismissButton = {
-            TextButton(enabled = !downloading, onClick = onDismiss) {
+            TextButton(onClick = onDismiss) {
                 Text(if (isChinese) "关闭" else "Close", color = muted)
             }
         },
