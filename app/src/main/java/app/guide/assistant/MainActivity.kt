@@ -3,6 +3,8 @@ package app.guide.assistant
 import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.accessibility.AccessibilityRecoveryManager
+import app.guide.assistant.accessibility.AccessibilityRecoveryGrantDialog
+import app.guide.assistant.accessibility.ADB_COMMAND
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
@@ -444,7 +446,7 @@ private fun GuideRoot(
                 clipboard?.setPrimaryClip(
                     ClipData.newPlainText(
                         "Guide accessibility recovery grant",
-                        AccessibilityRecoveryGrantDialog.ADB_COMMAND
+                        ADB_COMMAND
                     )
                 )
                 Toast.makeText(activityContext, "授权命令已复制", Toast.LENGTH_SHORT).show()
