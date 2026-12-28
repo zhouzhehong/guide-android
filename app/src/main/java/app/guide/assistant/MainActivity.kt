@@ -123,6 +123,14 @@ private fun onOpenNotificationSettings(context: android.content.Context) {
     runCatching { context.startActivity(intent) }
 }
 
+private fun isLiveUpdateSettingsAvailable(context: android.content.Context): Boolean {
+    if (Build.VERSION.SDK_INT < 36) return false
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    return intent.resolveActivity(context.packageManager) != null
+}
+
 private fun onOpenLiveUpdateSettings(context: android.content.Context) {
     val promotionIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -130,11 +138,7 @@ private fun onOpenLiveUpdateSettings(context: android.content.Context) {
     val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     }
-    val target = if (promotionIntent.resolveActivity(context.packageManager) != null) {
-        promotionIntent
-    } else {
-        fallbackIntent
-    }
+    val target = if (isLiveUpdateSettingsAvailable(context)) promotionIntent else fallbackIntent
     runCatching { context.startActivity(target) }.onFailure {
         runCatching { context.startActivity(fallbackIntent) }
     }
@@ -176,6 +180,12 @@ private fun GuideRoot(
     var permissionSetupDismissed by rememberSaveable {
         mutableStateOf(onboardingPrefs.getBoolean("permission_setup_dismissed", false))
     }
+    var notificationPromptAttempted by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getBoolean("notification_prompt_attempted", false))
+    }
+    var liveUpdateSettingsAttempted by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getBoolean("live_update_settings_attempted", false))
+    }
     var accessibilityConnected by remember {
         mutableStateOf(GuideAccessibilityService.isConnected())
     }
@@ -204,11 +214,33 @@ private fun GuideRoot(
         }
     }
 
-    LaunchedEffect(notificationGranted, liveUpdateGranted) {
+    LaunchedEffect(accessibilityEnabled, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
         if (notificationGranted && liveUpdateGranted) {
             permissionSetupDismissed = true
             showPermissionSetup = false
             onboardingPrefs.edit().putBoolean("permission_setup_dismissed", true).apply()
+        } else if (accessibilityEnabled && !permissionSetupDismissed) {
+            if (
+                !notificationGranted &&
+                Build.VERSION.SDK_INT >= 33 &&
+                !notificationPromptAttempted
+            ) {
+                notificationPromptAttempted = true
+                onboardingPrefs.edit().putBoolean("notification_prompt_attempted", true).apply()
+                kotlinx.coroutines.delay(350L)
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (
+                notificationGranted &&
+                !liveUpdateGranted &&
+                Build.VERSION.SDK_INT >= 36 &&
+                !liveUpdateSettingsAttempted &&
+                isLiveUpdateSettingsAvailable(activityContext)
+            ) {
+                liveUpdateSettingsAttempted = true
+                onboardingPrefs.edit().putBoolean("live_update_settings_attempted", true).apply()
+                kotlinx.coroutines.delay(350L)
+                onOpenLiveUpdateSettings(activityContext)
+            }
         }
     }
 
@@ -280,7 +312,7 @@ private fun GuideRoot(
             notificationGranted = notificationGranted,
             liveUpdateGranted = liveUpdateGranted,
             accessibilityConnected = accessibilityConnected,
-            liveUpdateSettingsAvailable = Build.VERSION.SDK_INT >= 36,
+            liveUpdateSettingsAvailable = isLiveUpdateSettingsAvailable(activityContext),
             onRequestNotificationPermission = {
                 if (Build.VERSION.SDK_INT >= 33 &&
                     activityContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
