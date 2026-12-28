@@ -18,7 +18,7 @@ The home screen follows the supplied ChatGPT mobile reference for its top toolba
 
 ## Typography
 
-Use one consistent Chinese sans-serif family with a calm, readable rhythm and Apple-like hierarchy. Prefer an app-bundled font only when the font license explicitly permits embedding in an Android application and its attribution/redistribution requirements are met. Do not package Apple's proprietary PingFang files without authorization. Keep the number of font weights and character subsets to the minimum required so a font does not unnecessarily increase APK and memory footprint. All UI and Markdown text should use the same family when the licensed resource is available.
+Use PingFang SC Medium consistently for Chinese and Latin UI text, including Compose and Markdown rendering, with platform fallback for missing glyphs. The font is fetched at build time from a pinned upstream repository revision and verified against its Git blob SHA-1 before packaging. The upstream repository includes an MIT license, but its authority to sublicense Apple's PingFang font is not independently established; the third-party notice records this limitation. Confirm the applicable font rights before broad redistribution. Keep font weights and character subsets to the minimum required to limit APK and memory footprint.
 
 ## Performance and memory
 
@@ -36,7 +36,7 @@ Use one consistent Chinese sans-serif family with a calm, readable rhythm and Ap
 
 - Start with ARM64 for the initial OPPO Find X6 Pro validation target.
 - Enable R8 and resource shrinking for release builds.
-- Bundle only MiSans Regular for Chinese and Latin UI text, reuse the same font in Compose and Markwon, and keep platform fallback for missing glyphs. The app identifies MiSans in Settings and the third-party notices. Never package Apple's proprietary PingFang files without authorization.
+- Use the selected PingFang SC Medium font consistently in Compose and Markwon; keep platform fallback for missing glyphs and avoid bundling unused font weights.
 - Keep optional capabilities modular. Do not download and execute arbitrary native libraries as a shortcut; native runtime delivery must follow Android packaging rules.
 - Measure compressed APK, installed application footprint, native runtime footprint and model data separately.
 
