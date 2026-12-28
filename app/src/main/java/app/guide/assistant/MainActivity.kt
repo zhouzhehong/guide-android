@@ -581,7 +581,7 @@ private fun GuideRoot(
                                 } else {
                                     "Android 当前未确认无障碍授权处于开启状态。"
                                 },
-                                color = GuideSecondary,
+                                color = GuideForeground,
                                 fontSize = 11.sp,
                                 modifier = Modifier.weight(1f)
                             )
