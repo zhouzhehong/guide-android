@@ -134,7 +134,9 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     private fun notificationManager(): NotificationManager =
-        getSystemService(NotificationManager::class.java)
+        requireNotNull(getSystemService(NotificationManager::class.java)) {
+            "NotificationManager is unavailable"
+        }
 
     private fun buildNotification(connected: Boolean): Notification {
         val openApp = Intent(this, MainActivity::class.java).apply {
