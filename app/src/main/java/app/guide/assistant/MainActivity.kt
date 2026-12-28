@@ -147,11 +147,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Keep a continuous white canvas behind the system bars, while keeping
         // interactive content within status-bar, cutout and navigation safe areas.
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowCompat.enableEdgeToEdge(window)
         if (Build.VERSION.SDK_INT >= 29) {
-            window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
         WindowInsetsControllerCompat(window, window.decorView).apply {
