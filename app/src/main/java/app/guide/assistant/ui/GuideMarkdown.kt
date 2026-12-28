@@ -37,7 +37,6 @@ internal fun GuideMarkdown(
                     setLineSpacing(4f * resources.displayMetrics.density, 1.18f)
                     movementMethod = LinkMovementMethod.getInstance()
                     linksClickable = true
-                    setTextIsSelectable(true)
                 }
             },
             update = { textView ->
@@ -100,9 +99,10 @@ internal object GuideMarkdownPreprocessor {
         var fenceLength = 0
         var previousWasBlank = true
         var previousWasListItem = false
+        var previousWasTableRow = false
 
         for (rawLine in source.lineSequence()) {
-            val line = if (fenceCharacter == null) rawLine.trimEnd() else rawLine
+            val line = rawLine
             val fenceMatch = fenceStart.find(line)
 
             if (fenceCharacter != null) {
@@ -118,6 +118,7 @@ internal object GuideMarkdownPreprocessor {
                 }
                 previousWasBlank = line.isBlank()
                 previousWasListItem = false
+                previousWasTableRow = false
                 continue
             }
 
@@ -142,12 +143,13 @@ internal object GuideMarkdownPreprocessor {
             val isHeading = heading.containsMatchIn(normalized)
             val isListItem = listItem.containsMatchIn(normalized)
             val isTableRow = normalized.trimStart().startsWith("|")
-            val needsSeparation = isHeading || (isListItem && !previousWasListItem)
+            val needsSeparation = isHeading ||
+                (isListItem && !previousWasListItem) ||
+                (isTableRow && !previousWasTableRow)
             if (
                 needsSeparation &&
                 output.isNotEmpty() &&
-                !previousWasBlank &&
-                !isTableRow
+                !previousWasBlank
             ) {
                 output.append('\n')
             }
@@ -156,10 +158,12 @@ internal object GuideMarkdownPreprocessor {
                 if (output.isNotEmpty() && !previousWasBlank) output.append('\n')
                 previousWasBlank = true
                 previousWasListItem = false
+                previousWasTableRow = false
             } else {
                 output.append(normalized).append('\n')
                 previousWasBlank = false
                 previousWasListItem = isListItem
+                previousWasTableRow = isTableRow
             }
         }
 

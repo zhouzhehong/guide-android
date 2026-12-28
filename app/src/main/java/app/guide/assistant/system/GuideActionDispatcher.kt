@@ -26,15 +26,36 @@ class GuideActionDispatcher(
     private val packageManager = appContext.packageManager
     private val nextEventId = AtomicLong(1L)
 
+    private companion object {
+        const val MAX_ACTIONS_PER_TURN = 8
+        const val MAX_ACTION_JSON_CHARS = 64 * 1024
+        const val MAX_RESULT_SUMMARY_CHARS = 180
+        val FAILURE_MARKERS = arrayOf(
+            "失败", "无法", "未能", "没有找到", "无效", "已停止", "尚未连接",
+            "尚未开启", "已关闭", "请重新启用", "不会自动提交", "未执行",
+            "not found", "failed", "unable"
+        )
+        val CONSEQUENTIAL_TERMS = arrayOf(
+            "发送", "发消息", "发布", "付款", "支付", "转账", "购买", "下单",
+            "删除", "清空", "注销", "改密码", "修改密码", "send message", "post",
+            "pay", "payment", "transfer", "purchase", "delete", "remove account",
+            "change password"
+        )
+        val RETRY_DELAYS_MS = longArrayOf(250L, 500L, 1_000L, 2_000L, 3_000L)
+        val SENSITIVE_FIELD_PATTERN = Regex("""(?i)(token|password|secret|key)=\S+""")
+    }
+
     suspend fun dispatch(
         modelOutput: String,
         engine: MnnLocalEngine,
         onToolEvent: (ToolExecutionEvent) -> Unit = {}
     ): String? {
         val envelope = parseEnvelope(modelOutput) ?: return null
-        val results = ArrayList<String>(envelope.actions.size)
+        val actionCount = minOf(envelope.actions.size, MAX_ACTIONS_PER_TURN)
+        val results = ArrayList<String>(actionCount)
 
-        for (action in envelope.actions) {
+        for (index in 0 until actionCount) {
+            val action = envelope.actions[index]
             val result = when (action.optString("type")) {
                 "launch_app" -> track(
                     "打开应用",
@@ -69,6 +90,9 @@ class GuideActionDispatcher(
                 else -> "未执行不支持的操作类型。"
             }
             if (result.isNotBlank()) results += result
+        }
+        if (envelope.actions.size > MAX_ACTIONS_PER_TURN) {
+            results += "为控制执行范围，本轮最多执行 $MAX_ACTIONS_PER_TURN 项操作。"
         }
 
         return buildString {
@@ -107,7 +131,7 @@ class GuideActionDispatcher(
                     toolName = toolName,
                     purpose = purpose,
                     status = if (failed) ToolEventStatus.FAILED else ToolEventStatus.COMPLETED,
-                    resultSummary = result.take(180),
+                    resultSummary = result.take(MAX_RESULT_SUMMARY_CHARS),
                     durationMs = elapsed
                 )
             )
@@ -128,7 +152,7 @@ class GuideActionDispatcher(
         } catch (error: Exception) {
             val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
             val safeError = error.message
-                ?.replace(Regex("""(?i)(token|password|secret|key)=\S+"""), "$1=[已隐藏]")
+                ?.replace(SENSITIVE_FIELD_PATTERN, "$1=[已隐藏]")
                 ?.take(120)
                 .orEmpty()
             onToolEvent(
@@ -147,10 +171,7 @@ class GuideActionDispatcher(
 
     private fun isFailureResult(result: String): Boolean {
         val value = result.lowercase()
-        return listOf(
-            "失败", "无法", "未能", "没有找到", "无效", "已停止",
-            "not found", "failed", "unable"
-        ).any(value::contains)
+        return FAILURE_MARKERS.any(value::contains)
     }
 
     private data class LauncherTarget(val label: String, val packageName: String, val activityName: String)
@@ -245,8 +266,7 @@ class GuideActionDispatcher(
         delay(900L)
 
         var serviceConnected = accessibilityBridgeClient.isServiceConnected()
-        val retryDelaysMs = longArrayOf(250L, 500L, 1_000L, 2_000L, 3_000L)
-        for ((attempt, waitMs) in retryDelaysMs.withIndex()) {
+        for ((attempt, waitMs) in RETRY_DELAYS_MS.withIndex()) {
             if (serviceConnected) break
             delay(waitMs)
             serviceConnected = accessibilityBridgeClient.isServiceConnected()
@@ -357,13 +377,7 @@ class GuideActionDispatcher(
 
     private fun isConsequentialTask(task: String): Boolean {
         val value = task.lowercase()
-        val terms = listOf(
-            "发送", "发消息", "发布", "付款", "支付", "转账", "购买", "下单",
-            "删除", "清空", "注销", "改密码", "修改密码", "send message", "post",
-            "pay", "payment", "transfer", "purchase", "delete", "remove account",
-            "change password"
-        )
-        return terms.any(value::contains)
+        return CONSEQUENTIAL_TERMS.any(value::contains)
     }
 
     private data class ActionEnvelope(
@@ -373,14 +387,16 @@ class GuideActionDispatcher(
     )
 
     private fun parseEnvelope(output: String): ActionEnvelope? {
+        if (output.length > MAX_ACTION_JSON_CHARS) return null
         val start = output.indexOf('{')
         val end = output.lastIndexOf('}')
         if (start < 0 || end <= start) return null
         return runCatching {
             val json = JSONObject(output.substring(start, end + 1))
             val array = json.optJSONArray("guide_actions") ?: json.optJSONArray("actions") ?: return null
-            val actions = ArrayList<JSONObject>(array.length())
-            for (index in 0 until array.length()) {
+            val actionCount = minOf(array.length(), MAX_ACTIONS_PER_TURN + 1)
+            val actions = ArrayList<JSONObject>(actionCount)
+            for (index in 0 until actionCount) {
                 array.optJSONObject(index)?.let(actions::add)
             }
             ActionEnvelope(actions, json.optString("message", ""), json.optBoolean("done", false))

@@ -90,6 +90,9 @@ import java.io.File
 private val GuideBackground = Color(0xFFFFFFFF)
 private val GuideForeground = Color(0xFF202124)
 private val GuideSecondary = Color(0xFF73777D)
+private const val MAX_RETAINED_MESSAGES = 100
+private const val MAX_RETAINED_TOOL_EVENTS = 8
+private val SensitiveFieldPattern = Regex("""(?i)(token|password|secret|key)=\S+""")
 private val GuideFontFamily = FontFamily(Font(R.font.misans_regular))
 
 class MainActivity : ComponentActivity() {
@@ -97,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     private val accessibilitySetupComplete = mutableStateOf<Boolean?>(null)
     private val accessibilitySystemEnabled = mutableStateOf(false)
+    private val accessibilityCheckRequest = mutableIntStateOf(0)
     private val notificationGranted = mutableStateOf(false)
     private val liveUpdateGranted = mutableStateOf(false)
 
@@ -122,6 +126,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionStates()
+        accessibilityCheckRequest.intValue++
         AccessibilityKeepAliveService.sync(this, accessibilitySystemEnabled.value)
         if (accessibilitySystemEnabled.value) {
             accessibilityBridgeClient.bind()
@@ -162,6 +167,7 @@ class MainActivity : ComponentActivity() {
                         accessibilitySetupComplete = accessibilitySetupComplete.value == true,
                         accessibilitySystemEnabled = accessibilitySystemEnabled.value,
                         accessibilityBridgeClient = accessibilityBridgeClient,
+                        accessibilityCheckRequest = accessibilityCheckRequest.intValue,
                         notificationGranted = notificationGranted.value,
                         liveUpdateGranted = liveUpdateGranted.value,
                         onRefreshPermissionStates = ::refreshPermissionStates,
@@ -234,6 +240,7 @@ private fun GuideRoot(
     accessibilitySetupComplete: Boolean,
     accessibilitySystemEnabled: Boolean,
     accessibilityBridgeClient: GuideAccessibilityBridgeClient,
+    accessibilityCheckRequest: Int,
     notificationGranted: Boolean,
     liveUpdateGranted: Boolean,
     onRefreshPermissionStates: () -> Unit,
@@ -259,7 +266,7 @@ private fun GuideRoot(
         mutableStateOf(onboardingPrefs.getBoolean("live_update_settings_attempted", false))
     }
     var accessibilityConnected by remember { mutableStateOf(false) }
-    var accessibilityCheckRequest by remember { mutableIntStateOf(0) }
+    var manualAccessibilityCheck by remember { mutableIntStateOf(0) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogBody by remember { mutableStateOf("") }
@@ -282,15 +289,15 @@ private fun GuideRoot(
         onRefreshPermissionStates()
     }
 
-    LaunchedEffect(accessibilitySetupComplete, accessibilitySystemEnabled, accessibilityCheckRequest) {
-        if (!accessibilitySetupComplete || !accessibilitySystemEnabled) {
-            accessibilityConnected = false
-            return@LaunchedEffect
-        }
-        while (true) {
-            accessibilityConnected = accessibilityBridgeClient.isServiceConnected()
-            delay(2_000L)
-        }
+    LaunchedEffect(
+        accessibilitySetupComplete,
+        accessibilitySystemEnabled,
+        accessibilityCheckRequest,
+        manualAccessibilityCheck
+    ) {
+        accessibilityConnected = accessibilitySetupComplete &&
+            accessibilitySystemEnabled &&
+            accessibilityBridgeClient.isServiceConnected()
     }
 
     LaunchedEffect(accessibilitySetupComplete, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
@@ -432,7 +439,7 @@ private fun GuideRoot(
                 throw cancelled
             } catch (error: Exception) {
                 val detail = error.message
-                    ?.replace(Regex("""(?i)(token|password|secret|key)=\S+"""), "$1=[已隐藏]")
+                    ?.replace(SensitiveFieldPattern, "$1=[已隐藏]")
                     ?.take(160)
                     ?.let { "：" + it }
                     .orEmpty()
@@ -533,7 +540,7 @@ private fun GuideRoot(
                             )
                             androidx.compose.material3.TextButton(onClick = {
                                 onRefreshPermissionStates()
-                                accessibilityCheckRequest += 1
+                                manualAccessibilityCheck++
                             }) {
                                 androidx.compose.material3.Text("检查", color = GuideSecondary, fontSize = 11.sp)
                             }
