@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -12,7 +13,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import app.guide.assistant.MainActivity
 import java.io.File
 
 /**
@@ -148,7 +148,8 @@ class AccessibilityKeepAliveService : Service() {
         }
 
     private fun buildNotification(connected: Boolean): Notification {
-        val openApp = Intent(this, MainActivity::class.java).apply {
+        val openApp = Intent().apply {
+            component = ComponentName(packageName, packageName + ".MainActivity")
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
