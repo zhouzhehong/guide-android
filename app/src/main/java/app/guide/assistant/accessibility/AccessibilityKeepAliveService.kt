@@ -100,7 +100,6 @@ class AccessibilityKeepAliveService : Service() {
                 )
                 notificationManager().notify(NOTIFICATION_ID, buildNotification(connected))
             }
-            AccessibilityRecoveryManager.requestCheck(this@AccessibilityKeepAliveService)
             // Slow fallback only. The service callbacks and the recovery manager's own backoff
             // handle the normal path without a rapid background polling loop.
             handler.postDelayed(this, 60_000L)
