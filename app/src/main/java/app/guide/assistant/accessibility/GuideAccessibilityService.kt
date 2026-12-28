@@ -1,6 +1,8 @@
 package app.guide.assistant.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityManager
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
@@ -71,19 +73,50 @@ class GuideAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var activeService: GuideAccessibilityService? = null
 
+        /**
+         * Reads the user's persisted Android accessibility setting, not this app process's
+         * in-memory service reference. Killing Guide from Recents must not be interpreted as
+         * the user having revoked accessibility authorization.
+         */
         fun isEnabled(context: Context): Boolean {
-            val enabled = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ) ?: return false
+            val resolver = context.contentResolver
+            val target = ComponentName(context, GuideAccessibilityService::class.java)
+            val masterEnabled = Settings.Secure.getInt(
+                resolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0
+            ) == 1
 
-            return enabled.split(':').any { flattened ->
-                val component = ComponentName.unflattenFromString(flattened)
-                component != null &&
-                    component.packageName == context.packageName &&
-                    component.className == GuideAccessibilityService::class.java.name
+            val enabledComponents = Settings.Secure.getString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+
+            val listedInSecureSettings = enabledComponents.split(':').any { flattened ->
+                val component = ComponentName.unflattenFromString(flattened.trim())
+                    ?: return@any false
+                val componentClass = if (component.className.startsWith(".")) {
+                    component.packageName + component.className
+                } else {
+                    component.className
+                }
+                component.packageName == target.packageName &&
+                    componentClass == target.className
             }
+
+            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+            val listedByManager = manager
+                ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                ?.any { info ->
+                    val serviceInfo = info.resolveInfo?.serviceInfo ?: return@any false
+                    serviceInfo.packageName == target.packageName &&
+                        serviceInfo.name == target.className
+                } == true
+
+            return (masterEnabled && listedInSecureSettings) || listedByManager
         }
+
+        fun isConnected(): Boolean = activeService != null
 
         fun current(): GuideAccessibilityService? = activeService
     }

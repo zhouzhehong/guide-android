@@ -24,10 +24,10 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AccessibilitySetupScreen(onOpenSettings: () -> Unit) {
     val chinese = LocalConfiguration.current.locales[0].language.startsWith("zh")
-    val background = Color(0xFFFAF9F6)
-    val ink = Color(0xFF242522)
-    val muted = Color(0xFF777873)
-    val accent = Color(0xFFE9783D)
+    val background = Color.White
+    val ink = Color(0xFF1F1F1F)
+    val muted = Color(0xFF666666)
+    val accent = Color(0xFF555555)
 
     Surface(Modifier.fillMaxSize(), color = background) {
         Column(
@@ -88,7 +88,7 @@ private fun SetupBullet(text: String, color: Color) {
         Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Text("•", color = Color(0xFFE9783D), fontSize = 16.sp, modifier = Modifier.padding(end = 10.dp))
+        Text("•", color = Color(0xFF555555), fontSize = 16.sp, modifier = Modifier.padding(end = 10.dp))
         Text(text, color = color, fontSize = 13.sp, lineHeight = 20.sp)
     }
 }

@@ -3,6 +3,7 @@ package app.guide.assistant
 import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
+import app.guide.assistant.ui.NotificationPermissionSetupScreen
 import app.guide.assistant.security.DeviceGateScreen
 import app.guide.assistant.security.DevicePreflight
 import app.guide.assistant.security.PreflightLoadingScreen
@@ -13,6 +14,12 @@ import app.guide.assistant.model.MnnLocalEngine
 import android.os.Bundle
 import android.content.Intent
 import android.provider.Settings
+import android.Manifest
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.DisposableEffect
 import java.io.File
@@ -43,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val Canvas = Color(0xFFFAF9F6)
@@ -53,15 +61,33 @@ private val Accent = Color(0xFFE9783D)
 private val UserSurface = Color(0xFFF0EFEA)
 
 class MainActivity : ComponentActivity() {
-    private val accessibilityEnabled = mutableStateOf(false)
+    // Read the persisted system setting before Compose draws its first frame.
+    // A hard-coded false here caused a false onboarding screen on cold starts.
+    private val accessibilityEnabled = mutableStateOf<Boolean?>(null)
+    private val notificationGranted = mutableStateOf(false)
+    private val liveUpdateGranted = mutableStateOf(false)
+
+    private fun refreshPermissionStates() {
+        accessibilityEnabled.value = GuideAccessibilityService.isEnabled(this)
+
+        val manager = getSystemService(NotificationManager::class.java)
+        val runtimeNotificationPermission = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        notificationGranted.value = runtimeNotificationPermission &&
+            (manager?.areNotificationsEnabled() == true)
+
+        liveUpdateGranted.value = Build.VERSION.SDK_INT < 36 ||
+            runCatching { manager?.canPostPromotedNotifications() == true }.getOrDefault(false)
+    }
 
     override fun onResume() {
         super.onResume()
-        accessibilityEnabled.value = GuideAccessibilityService.isEnabled(this)
+        refreshPermissionStates()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshPermissionStates()
         setContent {
             GuideTheme {
                 var preflight by remember { mutableStateOf<app.guide.assistant.security.DevicePreflightResult?>(null) }
@@ -73,8 +99,12 @@ class MainActivity : ComponentActivity() {
                 when {
                     preflight == null -> PreflightLoadingScreen()
                     preflight?.allowed == false -> DeviceGateScreen(requireNotNull(preflight))
+                    accessibilityEnabled.value == null -> PreflightLoadingScreen()
                     else -> GuideRoot(
-                        accessibilityEnabled = accessibilityEnabled.value,
+                        accessibilityEnabled = accessibilityEnabled.value == true,
+                        notificationGranted = notificationGranted.value,
+                        liveUpdateGranted = liveUpdateGranted.value,
+                        onRefreshPermissionStates = ::refreshPermissionStates,
                         onOpenAccessibilitySettings = {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
@@ -82,6 +112,35 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+
+private fun onOpenNotificationSettings(context: android.content.Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun isLiveUpdateSettingsAvailable(context: android.content.Context): Boolean {
+    if (Build.VERSION.SDK_INT < 36) return false
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    return intent.resolveActivity(context.packageManager) != null
+}
+
+private fun onOpenLiveUpdateSettings(context: android.content.Context) {
+    val promotionIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    val target = if (isLiveUpdateSettingsAvailable(context)) promotionIntent else fallbackIntent
+    runCatching { context.startActivity(target) }.onFailure {
+        runCatching { context.startActivity(fallbackIntent) }
     }
 }
 
@@ -105,17 +164,36 @@ private fun GuideTheme(content: @Composable () -> Unit) {
 @Composable
 private fun GuideRoot(
     accessibilityEnabled: Boolean,
+    notificationGranted: Boolean,
+    liveUpdateGranted: Boolean,
+    onRefreshPermissionStates: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit
 ) {
+    val activityContext = LocalContext.current
+    val appContext = activityContext.applicationContext
     var text by rememberSaveable { mutableStateOf("") }
     var showModel by remember { mutableStateOf(false) }
-    var showAccess by remember { mutableStateOf(false) }
+    var showPermissionSetup by rememberSaveable { mutableStateOf(false) }
+    val onboardingPrefs = remember {
+        activityContext.getSharedPreferences("guide_permission_setup", android.content.Context.MODE_PRIVATE)
+    }
+    var permissionSetupDismissed by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getBoolean("permission_setup_dismissed", false))
+    }
+    var notificationPromptAttempted by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getBoolean("notification_prompt_attempted", false))
+    }
+    var liveUpdateSettingsAttempted by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getBoolean("live_update_settings_attempted", false))
+    }
+    var accessibilityConnected by remember {
+        mutableStateOf(GuideAccessibilityService.isConnected())
+    }
+    var accessibilityCheckRequest by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(1L) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val activityContext = LocalContext.current
-    val appContext = activityContext.applicationContext
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
     val actionDispatcher = remember(activityContext) { GuideActionDispatcher(activityContext) }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
@@ -123,6 +201,59 @@ private fun GuideRoot(
     val thinkingLabel = stringResource(R.string.thinking_label)
     val missingModelReply = stringResource(R.string.model_required_reply)
     val generationErrorPrefix = stringResource(R.string.generation_error_prefix)
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        onRefreshPermissionStates()
+    }
+
+    LaunchedEffect(accessibilityEnabled, accessibilityCheckRequest) {
+        if (accessibilityEnabled) {
+            var attempts = 0
+            while (!accessibilityConnected && attempts < 24) {
+                delay(500L)
+                accessibilityConnected = GuideAccessibilityService.isConnected()
+                attempts += 1
+            }
+        }
+    }
+
+    LaunchedEffect(accessibilityEnabled, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
+        if (notificationGranted && liveUpdateGranted) {
+            permissionSetupDismissed = true
+            showPermissionSetup = false
+            onboardingPrefs.edit().putBoolean("permission_setup_dismissed", true).apply()
+        } else if (accessibilityEnabled && !permissionSetupDismissed) {
+            if (
+                !notificationGranted &&
+                Build.VERSION.SDK_INT >= 33 &&
+                !notificationPromptAttempted
+            ) {
+                notificationPromptAttempted = true
+                onboardingPrefs.edit().putBoolean("notification_prompt_attempted", true).apply()
+                kotlinx.coroutines.delay(350L)
+                if (
+                    activityContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    onOpenNotificationSettings(activityContext)
+                }
+            } else if (
+                notificationGranted &&
+                !liveUpdateGranted &&
+                Build.VERSION.SDK_INT >= 36 &&
+                !liveUpdateSettingsAttempted &&
+                isLiveUpdateSettingsAvailable(activityContext)
+            ) {
+                liveUpdateSettingsAttempted = true
+                onboardingPrefs.edit().putBoolean("live_update_settings_attempted", true).apply()
+                kotlinx.coroutines.delay(350L)
+                onOpenLiveUpdateSettings(activityContext)
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -185,6 +316,39 @@ private fun GuideRoot(
         return
     }
 
+    val showPermissionOnboarding = showPermissionSetup ||
+        (!permissionSetupDismissed && (!notificationGranted || !liveUpdateGranted))
+    if (showPermissionOnboarding) {
+        NotificationPermissionSetupScreen(
+            notificationGranted = notificationGranted,
+            liveUpdateGranted = liveUpdateGranted,
+            accessibilityConnected = accessibilityConnected,
+            liveUpdateSettingsAvailable = isLiveUpdateSettingsAvailable(activityContext),
+            onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    activityContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    onOpenNotificationSettings(activityContext)
+                }
+            },
+            onOpenNotificationSettings = {
+                onOpenNotificationSettings(activityContext)
+            },
+            onOpenLiveUpdateSettings = {
+                onOpenLiveUpdateSettings(activityContext)
+            },
+            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onContinue = {
+                permissionSetupDismissed = true
+                showPermissionSetup = false
+                onboardingPrefs.edit().putBoolean("permission_setup_dismissed", true).apply()
+            }
+        )
+        return
+    }
+
     Surface(Modifier.fillMaxSize(), color = Canvas) {
         Column(
             Modifier
@@ -194,8 +358,25 @@ private fun GuideRoot(
         ) {
             TopBar(
                 onModel = { showModel = true },
-                onAccess = { showAccess = true }
+                onAccess = { showPermissionSetup = true }
             )
+
+            if (!accessibilityConnected) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "无障碍授权仍保留，Android 正在恢复服务连接；通常不需要重新开启。",
+                        color = Muted,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { accessibilityCheckRequest += 1 }) {
+                        Text("重新检查", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
 
             if (messages.isEmpty()) {
                 EmptyState(
@@ -231,13 +412,7 @@ private fun GuideRoot(
             }
         )
     }
-    if (showAccess) {
-        InfoDialog(
-            title = stringResource(R.string.access_title),
-            body = stringResource(R.string.access_body),
-            onDismiss = { showAccess = false }
-        )
-    }
+
 }
 
 @Composable
