@@ -61,7 +61,11 @@ val prepareGuideMiSansFont = tasks.register("prepareGuideMiSansFont") {
 
 android {
     namespace = "app.guide.assistant"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "app.guide.assistant"
