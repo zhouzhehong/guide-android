@@ -35,6 +35,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +114,7 @@ internal fun GuideTopBar(
                 color = GuideSoft
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("≡", color = GuideInk, fontSize = 22.sp, fontWeight = FontWeight.Light)
+                    Icon(Icons.Filled.Menu, contentDescription = "菜单", tint = GuideInk, modifier = Modifier.size(19.dp))
                 }
             }
             DropdownMenu(
@@ -167,7 +177,7 @@ internal fun GuideTopBar(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
-                Text("⌄", color = GuideMuted, fontSize = 13.sp)
+                Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = GuideMuted, modifier = Modifier.size(16.dp))
             }
         }
 
@@ -180,7 +190,7 @@ internal fun GuideTopBar(
             color = GuideSoft
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text("◉", color = GuideInk, fontSize = 17.sp)
+                Icon(Icons.Filled.Mic, contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -294,7 +304,7 @@ internal fun GuideComposer(
                         color = GuideSoft
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("+", color = GuideInk, fontSize = 21.sp, fontWeight = FontWeight.Light)
+                            Icon(Icons.Filled.Add, contentDescription = "更多", tint = GuideInk, modifier = Modifier.size(19.dp))
                         }
                     }
                     Spacer(Modifier.width(9.dp))
@@ -318,7 +328,7 @@ internal fun GuideComposer(
                         color = GuideSoft
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("◉", color = GuideInk, fontSize = 15.sp)
+                            Icon(Icons.Filled.Mic, contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(17.dp))
                         }
                     }
                     Spacer(Modifier.width(8.dp))
@@ -329,10 +339,11 @@ internal fun GuideComposer(
                         color = if (value.isNotBlank() && !generating) GuideInk else Color(0xFFE7E8EA)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                "↑",
-                                color = if (value.isNotBlank() && !generating) GuideWhite else GuideMuted,
-                                fontSize = 21.sp
+                            Icon(
+                                Icons.Filled.ArrowUpward,
+                                contentDescription = "发送",
+                                tint = if (value.isNotBlank() && !generating) GuideWhite else GuideMuted,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -558,13 +569,13 @@ internal fun GuideBottomNavigation(
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavigationTab(
-            icon = "⌂",
+            icon = Icons.Filled.Home,
             label = "主页",
             selected = selectedTab == 0,
             onClick = { onSelectTab(0) }
         )
         NavigationTab(
-            icon = "⚙",
+            icon = Icons.Filled.Settings,
             label = "设置",
             selected = selectedTab == 1,
             onClick = { onSelectTab(1) }
@@ -574,7 +585,7 @@ internal fun GuideBottomNavigation(
 
 @Composable
 private fun RowScope.NavigationTab(
-    icon: String,
+    icon: ImageVector,
     label: String,
     selected: Boolean,
     onClick: () -> Unit
@@ -592,11 +603,11 @@ private fun RowScope.NavigationTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            icon,
-            color = if (selected) GuideInk else GuideMuted,
-            fontSize = 18.sp,
-            lineHeight = 20.sp
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) GuideInk else GuideMuted,
+            modifier = Modifier.size(19.dp)
         )
         Text(
             label,
@@ -676,7 +687,7 @@ private fun SettingsRow(
                 Text(title, color = GuideInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(subtitle, color = GuideMuted, fontSize = 11.sp)
             }
-            Text("›", color = GuideMuted, fontSize = 22.sp)
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = GuideMuted, modifier = Modifier.size(18.dp))
         }
     }
 }
