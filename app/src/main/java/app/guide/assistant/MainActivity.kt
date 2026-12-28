@@ -149,7 +149,7 @@ private fun onOpenLiveUpdateSettings(context: android.content.Context) {
 }
 
 
-private fun isOppoDevice(): Boolean =
+private fun isOppoManufacturer(): Boolean =
     Build.MANUFACTURER.equals("oppo", ignoreCase = true) ||
         Build.BRAND.equals("oppo", ignoreCase = true)
 
@@ -199,10 +199,7 @@ private fun GuideRoot(
     val backgroundBehaviorPrefs = remember {
         activityContext.getSharedPreferences("guide_background_behavior", android.content.Context.MODE_PRIVATE)
     }
-    val isOppoDevice = remember {
-        Build.MANUFACTURER.equals("oppo", ignoreCase = true) ||
-            Build.BRAND.equals("oppo", ignoreCase = true)
-    }
+    val isOppoDevice = remember { isOppoManufacturer() }
     // Re-prompt on each fresh app launch until the user confirms the ColorOS setting.
     var showColorOsBackgroundPrompt by remember {
         mutableStateOf(
