@@ -38,10 +38,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Home
@@ -182,7 +178,7 @@ internal fun GuideTopBar(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
-                Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = GuideMuted, modifier = Modifier.size(16.dp))
+                Icon(painterResource(R.drawable.ic_guide_expand_more), contentDescription = null, tint = GuideMuted, modifier = Modifier.size(16.dp))
             }
         }
 
@@ -345,7 +341,7 @@ internal fun GuideComposer(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Filled.ArrowUpward,
+                                painterResource(R.drawable.ic_guide_arrow_up),
                                 contentDescription = "发送",
                                 tint = if (value.isNotBlank() && !generating) GuideWhite else GuideMuted,
                                 modifier = Modifier.size(18.dp)
@@ -443,7 +439,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
             }
             Spacer(Modifier.width(5.dp))
             Icon(
-                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                painter = painterResource(if (expanded) R.drawable.ic_guide_expand_less else R.drawable.ic_guide_expand_more),
                 contentDescription = if (expanded) "收起处理过程" else "展开处理过程",
                 tint = Color(0xFF969BA1),
                 modifier = Modifier.size(18.dp)
@@ -695,7 +691,7 @@ private fun SettingsRow(
                 Text(title, color = GuideInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(subtitle, color = GuideMuted, fontSize = 11.sp)
             }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = GuideMuted, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_guide_chevron_right), contentDescription = null, tint = GuideMuted, modifier = Modifier.size(18.dp))
         }
     }
 }

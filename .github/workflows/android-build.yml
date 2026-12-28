@@ -167,11 +167,11 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             # Fork PRs do not receive repository secrets; this unsigned-key preview is not published.
-            gradle --no-daemon :app:assembleDebug
+            gradle --no-daemon --no-configuration-cache :app:assembleDebug
           else
             VERSION_NAME="0.4.$GITHUB_RUN_NUMBER"
             VERSION_CODE=$((4 * 1000 + GITHUB_RUN_NUMBER))
-            gradle --no-daemon \
+            gradle --no-daemon --no-configuration-cache \
               -PguideVersionName="$VERSION_NAME" \
               -PguideVersionCode="$VERSION_CODE" \
               :app:assembleDebug

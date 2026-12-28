@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -230,7 +231,9 @@ private fun GuideTheme(content: @Composable () -> Unit) {
             onSurface = GuideForeground,
             secondary = GuideSecondary
         ),
-        typography = Typography(defaultFontFamily = GuideFontFamily),
+        typography = Typography().let { base ->
+            base.copy(bodyLarge = base.bodyLarge.copy(fontFamily = GuideFontFamily))
+        },
         content = content
     )
 }
