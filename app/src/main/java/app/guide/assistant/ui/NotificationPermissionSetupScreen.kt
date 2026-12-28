@@ -95,7 +95,7 @@ fun NotificationPermissionSetupScreen(
                     line = line
                 )
                 PermissionRow(
-                    title = if (chinese) "锁屏实时进度" else "Lock-screen Live Updates",
+                    title = if (chinese) "流体云 / 锁屏实时进度" else "Fluid Cloud / Lock-screen Live Updates",
                     detail = if (liveUpdateGranted) {
                         if (chinese) "系统已允许提升实时通知" else "Promoted notifications are allowed"
                     } else if (liveUpdateSettingsAvailable) {
@@ -140,7 +140,7 @@ fun NotificationPermissionSetupScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = ink)
                     ) {
                         Text(
-                            if (chinese) "开启锁屏实时进度" else "Enable Live Updates",
+                            if (chinese) "开启实时进度权限" else "Enable Live Updates",
                             color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium
                         )
                     }
