@@ -25,9 +25,7 @@ internal fun GuideMarkdown(
     val markwon = remember(context.applicationContext) {
         GuideMarkdownRenderer.get(context.applicationContext)
     }
-    val normalized = remember(markdown) { GuideMarkdownPreprocessor.prepare(markdown) }
-
-    if (normalized.isNotBlank()) {
+    if (markdown.isNotBlank()) {
         AndroidView(
             modifier = modifier.fillMaxWidth(),
             factory = { viewContext ->
@@ -43,9 +41,10 @@ internal fun GuideMarkdown(
                 }
             },
             update = { textView ->
-                if (textView.tag != normalized) {
+                if (textView.tag != markdown) {
+                    val normalized = GuideMarkdownPreprocessor.prepare(markdown)
                     markwon.setMarkdown(textView, normalized)
-                    textView.tag = normalized
+                    textView.tag = markdown
                 }
             }
         )
@@ -168,6 +167,9 @@ internal object GuideMarkdownPreprocessor {
             output.append(fenceCharacter.toString().repeat(fenceLength.coerceAtLeast(3))).append('\n')
         }
 
-        return output.toString().trim()
+        while (output.isNotEmpty() && output[output.length - 1] == '\n') {
+            output.setLength(output.length - 1)
+        }
+        return output.toString()
     }
 }
