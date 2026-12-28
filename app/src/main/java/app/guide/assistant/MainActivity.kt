@@ -228,7 +228,13 @@ private fun GuideRoot(
                 notificationPromptAttempted = true
                 onboardingPrefs.edit().putBoolean("notification_prompt_attempted", true).apply()
                 kotlinx.coroutines.delay(350L)
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if (
+                    activityContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    onOpenNotificationSettings(activityContext)
+                }
             } else if (
                 notificationGranted &&
                 !liveUpdateGranted &&
