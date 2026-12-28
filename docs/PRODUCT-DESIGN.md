@@ -27,7 +27,7 @@ Use one consistent Chinese sans-serif family with a calm, readable rhythm and Ap
 - Share one application-scoped Markdown renderer instead of creating a parser/plugin instance per message.
 - Keep tool event descriptions concise and never retain large tool payloads in chat state.
 - Keep rich text rendering lazy with the conversation list; do not eagerly create TextViews for off-screen messages.
-- Keep backdrop sampling limited to the bottom navigation. Avoid full-screen blur or multiple continuously animated shader layers.
+- Keep backdrop sampling limited to the 76dp underlay behind the bottom navigation; never record the full chat screen into a backdrop layer. Avoid full-screen blur or multiple continuously animated shader layers.
 - Do not add large icon packs or unused liquid-glass demo code.
 - Do not bundle model weights in the APK.
 - Measure APK and installed-footprint changes separately from model data.
@@ -36,7 +36,7 @@ Use one consistent Chinese sans-serif family with a calm, readable rhythm and Ap
 
 - Start with ARM64 for the initial OPPO Find X6 Pro validation target.
 - Enable R8 and resource shrinking for release builds.
-- Prefer vector drawables and system font fallback; avoid large bundled fonts and duplicate density assets.
+- Prefer one licensed app-bundled Chinese sans-serif font when its measured APK cost is acceptable; keep system fallback for missing glyphs. Never package Apple's proprietary PingFang files without authorization, and avoid multiple font weights or duplicate font assets.
 - Keep optional capabilities modular. Do not download and execute arbitrary native libraries as a shortcut; native runtime delivery must follow Android packaging rules.
 - Measure compressed APK, installed application footprint, native runtime footprint and model data separately.
 

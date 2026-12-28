@@ -419,7 +419,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
             if (message.toolEvents.isNotEmpty()) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "\${message.toolEvents.size} 项工具记录",
+                    "${message.toolEvents.size} 项工具记录",
                     color = Color(0xFF969BA1),
                     fontSize = 11.sp
                 )
@@ -515,7 +515,7 @@ private fun ToolEventRow(event: ToolExecutionEvent) {
                 Text(statusText, color = statusColor, fontSize = 10.sp)
                 event.durationMs?.let {
                     Spacer(Modifier.width(7.dp))
-                    Text("\${it} ms", color = Color(0xFF9A9EA4), fontSize = 10.sp)
+                    Text("${it} ms", color = Color(0xFF9A9EA4), fontSize = 10.sp)
                 }
             }
             Text(event.purpose, color = GuideMuted, fontSize = 11.sp, lineHeight = 16.sp)
@@ -547,8 +547,8 @@ internal fun GuideBottomNavigation(
                 shape = { RoundedCornerShape(31.dp) },
                 effects = {
                     vibrancy()
-                    blur(14.dp.toPx())
-                    lens(20.dp.toPx(), 13.dp.toPx())
+                    blur(9.dp.toPx())
+                    lens(16.dp.toPx(), 10.dp.toPx())
                 },
                 onDrawSurface = {
                     drawRect(Color.White.copy(alpha = 0.48f))

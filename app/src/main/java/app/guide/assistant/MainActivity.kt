@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -488,11 +490,7 @@ private fun GuideRoot(
                 .imePadding()
                 .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop)
-            ) {
+            Column(Modifier.fillMaxSize()) {
                 GuideTopBar(
                     modelLabel = "本地模型",
                     onMenuModel = { showModel = true },
@@ -591,7 +589,19 @@ private fun GuideRoot(
                     )
                 }
 
-                if (!keyboardVisible) Spacer(Modifier.height(76.dp))
+                if (!keyboardVisible) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(76.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x00FFFFFF), Color(0xFFF7F8FA))
+                                )
+                            )
+                            .layerBackdrop(backdrop)
+                    )
+                }
             }
 
             if (!keyboardVisible) {

@@ -83,17 +83,13 @@ internal object GuideMarkdownPreprocessor {
     fun prepare(source: String): String {
         if (source.isBlank()) return ""
 
-        val lines = source
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .split('\n')
         val output = StringBuilder(source.length + 32)
         var fenceCharacter: Char? = null
         var fenceLength = 0
         var previousWasBlank = true
         var previousWasListItem = false
 
-        for (rawLine in lines) {
+        source.lineSequence().forEach { rawLine ->
             val line = if (fenceCharacter == null) rawLine.trimEnd() else rawLine
             val fenceMatch = fenceStart.find(line)
 
@@ -152,7 +148,7 @@ internal object GuideMarkdownPreprocessor {
         }
 
         if (fenceCharacter != null) {
-            output.append(fenceCharacter.toString().repeat(3)).append('\n')
+            output.append(fenceCharacter.toString().repeat(fenceLength.coerceAtLeast(3))).append('\n')
         }
 
         return output.toString().trim()
