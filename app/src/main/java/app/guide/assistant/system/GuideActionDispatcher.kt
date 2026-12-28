@@ -138,7 +138,10 @@ class GuideActionDispatcher(context: Context) {
             service = GuideAccessibilityService.current()
             GuideAccessibilityLifecycleLog.record(
                 appContext,
-                "dispatcher:accessibility_recheck attempt=${'
+                "dispatcher:accessibility_recheck attempt=" + (attempt + 1) +
+                    " instance_present=" + (service != null)
+            )
+        }
         if (service == null) {
             return if (GuideAccessibilityService.isEnabled(appContext)) {
                 "Android 系统仍记录着无障碍授权，但服务尚未重新连接。无需重复开启授权；请稍候后重试，或检查系统是否限制了指南的后台运行。"
