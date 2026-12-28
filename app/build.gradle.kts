@@ -19,11 +19,11 @@ val guideSigningReady = listOf(
 ).all { !it.isNullOrBlank() }
 
 
-val guideMiSansBlobSha = "9cbfff50be680a0baaf8b08a66f0da132c57df42"
-val guideMiSansFontUrl =
-    "https://raw.githubusercontent.com/imxieke/fonts/f15ef0a887ba821085b0f69800fe280b5735e25a/fonts/MiSans-Regular.ttf"
-val guideMiSansResourceDirectory = layout.buildDirectory.dir("generated/guide-mi-sans-res")
-val guideMiSansFontFile = guideMiSansResourceDirectory.map { it.file("font/misans_regular.ttf") }
+val guidePingFangMediumBlobSha = "00b9dccca674ca0547f26da8e43165a545a4f554"
+val guidePingFangMediumFontUrl =
+    "https://raw.githubusercontent.com/refinec/PingFangSC/ec0d24064c7573bea6416b00d719d4ba5342a452/ttf/PingFangSC-Medium.ttf"
+val guidePingFangResourceDirectory = layout.buildDirectory.dir("generated/guide-pingfang-res")
+val guidePingFangFontFile = guidePingFangResourceDirectory.map { it.file("font/pingfangsc_medium.ttf") }
 
 fun guideGitBlobSha1(file: java.io.File): String {
     val digest = MessageDigest.getInstance("SHA-1")
@@ -40,19 +40,19 @@ fun guideGitBlobSha1(file: java.io.File): String {
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
-val prepareGuideMiSansFont = tasks.register("prepareGuideMiSansFont") {
-    inputs.property("fontBlobSha", guideMiSansBlobSha)
-    inputs.property("fontUrl", guideMiSansFontUrl)
-    outputs.file(guideMiSansFontFile)
+val prepareGuidePingFangFont = tasks.register("prepareGuidePingFangFont") {
+    inputs.property("fontBlobSha", guidePingFangMediumBlobSha)
+    inputs.property("fontUrl", guidePingFangMediumFontUrl)
+    outputs.file(guidePingFangFontFile)
     doLast {
-        val target = guideMiSansFontFile.get().asFile
+        val target = guidePingFangFontFile.get().asFile
         target.parentFile.mkdirs()
 
-        if (!target.isFile || guideGitBlobSha1(target) != guideMiSansBlobSha) {
+        if (!target.isFile || guideGitBlobSha1(target) != guidePingFangMediumBlobSha) {
             val temporary = target.resolveSibling(target.name + ".part")
             temporary.delete()
             try {
-                val connection = URL(guideMiSansFontUrl).openConnection() as HttpURLConnection
+                val connection = URL(guidePingFangMediumFontUrl).openConnection() as HttpURLConnection
                 try {
                     connection.connectTimeout = 20_000
                     connection.readTimeout = 60_000
@@ -64,8 +64,8 @@ val prepareGuideMiSansFont = tasks.register("prepareGuideMiSansFont") {
                 } finally {
                     connection.disconnect()
                 }
-                check(guideGitBlobSha1(temporary) == guideMiSansBlobSha) {
-                    "MiSans font verification failed; refusing to package an unexpected font asset."
+                check(guideGitBlobSha1(temporary) == guidePingFangMediumBlobSha) {
+                    "PingFang SC Medium font verification failed; refusing to package an unexpected font asset."
                 }
                 check(temporary.renameTo(target)) {
                     "Could not atomically place the verified MiSans font resource."
@@ -144,12 +144,12 @@ android {
     }
     buildFeatures { compose = true }
     sourceSets.getByName("main").res.directories.add(
-        guideMiSansResourceDirectory.get().asFile.absolutePath
+        guidePingFangResourceDirectory.get().asFile.absolutePath
     )
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(prepareGuideMiSansFont)
+    dependsOn(prepareGuidePingFangFont)
 }
 
 dependencies {

@@ -93,7 +93,7 @@ private val GuideSecondary = Color(0xFF73777D)
 private const val MAX_RETAINED_MESSAGES = 100
 private const val MAX_RETAINED_TOOL_EVENTS = 8
 private val SensitiveFieldPattern = Regex("""(?i)(token|password|secret|key)=\S+""")
-private val GuideFontFamily = FontFamily(Font(R.font.misans_regular))
+private val GuideFontFamily = FontFamily(Font(R.font.pingfangsc_medium))
 
 class MainActivity : ComponentActivity() {
     private lateinit var accessibilityBridgeClient: GuideAccessibilityBridgeClient

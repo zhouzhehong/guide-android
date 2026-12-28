@@ -1,13 +1,17 @@
 # Third-party notices
 
-## MiSans Regular
+## PingFang SC Medium
 
-Guide embeds the unmodified MiSans Regular font as an Android application resource.
+Guide fetches the unmodified PingFangSC-Medium.ttf file from the pinned
+[refinec/PingFangSC repository](https://github.com/refinec/PingFangSC) at build time,
+verifies its Git blob SHA-1, and packages it as an Android font resource.
+The font is used as the app-wide Chinese typeface and is identified in Settings.
 
-MiSans is a Xiaomi font family. Xiaomi's official FAQ explicitly permits embedding MiSans Global in software and requires the software to identify its use. Guide provides this attribution in Settings.
+- Pinned font file: https://github.com/refinec/PingFangSC/blob/ec0d24064c7573bea6416b00d719d4ba5342a452/ttf/PingFangSC-Medium.ttf
+- Font file Git blob SHA-1: 00b9dccca674ca0547f26da8e43165a545a4f554
+- Repository license file: https://github.com/refinec/PingFangSC/blob/ec0d24064c7573bea6416b00d719d4ba5342a452/LICENSE
 
-- Official FAQ: https://hyperos.mi.com/font/zh/faq/
-- Official font download and license agreement: https://hyperos.mi.com/font/zh/download/
-- Pinned source file: https://github.com/imxieke/fonts/blob/f15ef0a887ba821085b0f69800fe280b5735e25a/fonts/MiSans-Regular.ttf
-
-The font is packaged only as part of the Guide application and is not offered as a standalone download. All rights remain with the licensor and the applicable font terms.
+The repository includes an MIT license. This notice records the source and
+attribution; it does not independently establish that the upstream repository
+has authority to sublicense Apple's PingFang font. Distribution remains
+subject to the font's applicable rights and terms.
