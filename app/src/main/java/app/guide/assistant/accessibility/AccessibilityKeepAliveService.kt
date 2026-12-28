@@ -27,51 +27,23 @@ class AccessibilityKeepAliveService : Service() {
         private const val CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
 
-        private val startLock = Any()
-
-        @Volatile
-        private var startRequested = false
-
         /**
-         * Idempotent process-level start. Returning to MainActivity must not issue another
-         * start request when the same keepalive instance is already running. The
-         * AccessibilityService itself remains exclusively system-bound.
+         * This call originates in the main process while the Activity is visible. Do not keep
+         * a process-local "already started" flag here: this object is loaded separately in
+         * :a11y, so a flag in the UI process cannot truthfully describe the remote service.
+         * Repeated start requests are idempotent; onStartCommand refreshes the existing monitor.
          */
         fun sync(context: Context, enabled: Boolean) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, AccessibilityKeepAliveService::class.java)
-
             if (!enabled) {
-                synchronized(startLock) {
-                    startRequested = false
-                }
                 appContext.stopService(intent)
-                return
-            }
-
-            val shouldStart = synchronized(startLock) {
-                if (startRequested) {
-                    false
-                } else {
-                    startRequested = true
-                    true
-                }
-            }
-
-            if (!shouldStart) {
-                GuideAccessibilityLifecycleLog.record(
-                    appContext,
-                    "keepalive:duplicate_start_skipped"
-                )
                 return
             }
 
             runCatching {
                 appContext.startForegroundService(intent)
             }.onFailure { error ->
-                synchronized(startLock) {
-                    startRequested = false
-                }
                 GuideAccessibilityLifecycleLog.record(
                     appContext,
                     "keepalive:start_failed:" + (error.message ?: error.javaClass.simpleName)
@@ -108,9 +80,6 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        synchronized(startLock) {
-            startRequested = true
-        }
         ensureNotificationChannel()
         startAsForeground()
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onCreate pid=" + Process.myPid())
@@ -137,9 +106,6 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(monitor)
-        synchronized(startLock) {
-            startRequested = false
-        }
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onDestroy")
         super.onDestroy()
     }
@@ -244,8 +210,10 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("sdk=" + android.os.Build.VERSION.SDK_INT)
         output.appendLine("manufacturer=" + android.os.Build.MANUFACTURER.take(80))
         output.appendLine("device=" + android.os.Build.DEVICE.take(80))
-        output.appendLine("accessibility_state=" + GuideAccessibilityService.connectionState(context).name)
-        output.appendLine("keepalive_process_pid=" + Process.myPid())
+        output.appendLine("accessibility_authorized=" + GuideAccessibilityService.isEnabled(context))
+        output.appendLine("accessibility_service_process=" + context.packageName + ":a11y")
+        output.appendLine("service_instance_state=see a11y lifecycle entries below")
+        output.appendLine("diagnostic_export_process_pid=" + Process.myPid())
 
         val activityManager = context.getSystemService(android.app.ActivityManager::class.java)
         val exits = runCatching {
