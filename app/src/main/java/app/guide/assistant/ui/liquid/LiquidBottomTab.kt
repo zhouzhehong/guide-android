@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
 
@@ -24,6 +26,7 @@ internal val LocalLiquidBottomTabScale = staticCompositionLocalOf { { 1f } }
 
 @Composable
 internal fun RowScope.LiquidBottomTab(
+    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
@@ -32,6 +35,7 @@ internal fun RowScope.LiquidBottomTab(
     Column(
         modifier
             .clip(Capsule())
+            .semantics { this.selected = selected }
             .clickable(
                 interactionSource = null,
                 indication = null,
