@@ -1,12 +1,17 @@
 package app.guide.assistant.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,16 +49,24 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.res.painterResource
 import app.guide.assistant.R
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import com.kyant.backdrop.Backdrop
@@ -61,6 +74,7 @@ import app.guide.assistant.ui.liquid.GuideLiquidBottomTabs
 import app.guide.assistant.ui.liquid.LiquidBottomTab
 import app.guide.assistant.system.ToolEventStatus
 import app.guide.assistant.system.ToolExecutionEvent
+import kotlinx.coroutines.flow.collect
 
 private val GuideInk = Color(0xFF202124)
 private val GuideMuted = Color(0xFF73777D)
@@ -102,7 +116,7 @@ internal fun GuideTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Surface(
+            GuideFluidSurface(
                 onClick = { menuExpanded = true },
                 modifier = Modifier.size(38.dp),
                 shape = CircleShape,
@@ -151,7 +165,7 @@ internal fun GuideTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        Surface(
+        GuideFluidSurface(
             onClick = onMenuModel,
             shape = RoundedCornerShape(22.dp),
             color = GuideWhite,
@@ -182,11 +196,13 @@ internal fun GuideTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        Surface(
+        GuideFluidSurface(
             onClick = onVoice,
             modifier = Modifier.size(38.dp),
             shape = CircleShape,
-            color = GuideSoft
+            color = GuideWhite,
+            border = BorderStroke(1.dp, GuideLine),
+            shadowElevation = 1.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_mic_24), contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(18.dp))
@@ -223,7 +239,7 @@ internal fun GuideEmptyState(
             lineHeight = 22.sp
         )
         Spacer(Modifier.height(27.dp))
-        Surface(
+        GuideFluidSurface(
             onClick = { onSuggestion("帮我规划今天的安排") },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -296,7 +312,7 @@ internal fun GuideComposer(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
+                    GuideFluidSurface(
                         onClick = onMore,
                         modifier = Modifier.size(32.dp),
                         shape = CircleShape,
@@ -309,7 +325,7 @@ internal fun GuideComposer(
                         }
                     }
                     Spacer(Modifier.width(9.dp))
-                    Surface(
+                    GuideFluidSurface(
                         onClick = onModel,
                         shape = RoundedCornerShape(15.dp),
                         color = GuideWhite,
@@ -324,19 +340,22 @@ internal fun GuideComposer(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Surface(
+                    GuideFluidSurface(
                         onClick = onVoice,
                         modifier = Modifier.size(32.dp),
                         shape = CircleShape,
-                        color = GuideSoft
+                        color = GuideWhite,
+                        border = BorderStroke(1.dp, GuideLine),
+                        shadowElevation = 1.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(painterResource(R.drawable.ic_mic_24), contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(17.dp))
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Surface(
-                        onClick = { if (value.isNotBlank() && !generating) onSend() },
+                    GuideFluidSurface(
+                        onClick = onSend,
+                        enabled = value.isNotBlank() && !generating,
                         modifier = Modifier.size(34.dp),
                         shape = CircleShape,
                         color = if (value.isNotBlank() && !generating) GuideInk else Color(0xFFE7E8EA)
@@ -627,7 +646,7 @@ private fun SettingsRow(
     subtitle: String,
     onClick: () -> Unit
 ) {
-    Surface(
+    GuideFluidSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(17.dp),
@@ -645,6 +664,73 @@ private fun SettingsRow(
             }
             Icon(painterResource(R.drawable.ic_guide_chevron_right), contentDescription = null, tint = GuideMuted, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+@Composable
+private fun GuideFluidSurface(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    color: Color = GuideWhite,
+    border: BorderStroke? = BorderStroke(1.dp, GuideLine),
+    shadowElevation: Dp = 1.dp,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressure by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 760f),
+        label = "guide-fluid-pressure"
+    )
+    var pressOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Press) {
+                pressOrigin = interaction.pressPosition
+            }
+        }
+    }
+
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = modifier
+            .clip(shape)
+            .graphicsLayer {
+                scaleX = 1f - 0.018f * pressure
+                scaleY = 1f - 0.042f * pressure
+                translationY = 0.45.dp.toPx() * pressure
+            }
+            .drawWithContent {
+                drawContent()
+                if (pressure > 0.001f) {
+                    val glowRadius = size.maxDimension * 0.85f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.16f * pressure),
+                                Color(0xFFDDE3EA).copy(alpha = 0.07f * pressure),
+                                Color.Transparent
+                            ),
+                            center = pressOrigin,
+                            radius = glowRadius
+                        ),
+                        radius = glowRadius,
+                        center = pressOrigin
+                    )
+                }
+            },
+        shape = shape,
+        color = color,
+        border = border,
+        shadowElevation = shadowElevation * (1f - pressure * 0.35f)
+    ) {
+        content()
     }
 }
 
