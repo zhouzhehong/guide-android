@@ -29,7 +29,7 @@ internal class DampedDragAnimation(
     private val valueRange: ClosedRange<Float>,
     visibilityThreshold: Float,
     initialScale: Float,
-    pressedScale: Float,
+    private val pressedScale: Float,
     private val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     private val onDragStopped: DampedDragAnimation.() -> Unit,
     private val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit
