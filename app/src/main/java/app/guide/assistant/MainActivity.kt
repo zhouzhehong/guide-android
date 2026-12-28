@@ -2,6 +2,7 @@ package app.guide.assistant
 
 import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
+import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
@@ -109,6 +110,15 @@ class MainActivity : ComponentActivity() {
                         onRefreshPermissionStates = ::refreshPermissionStates,
                         onOpenAccessibilitySettings = {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        },
+                        onExportDiagnostics = {
+                            val report = GuideAccessibilityLifecycleLog.export(this@MainActivity)
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Guide 无障碍诊断信息")
+                                putExtra(Intent.EXTRA_TEXT, report)
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "导出诊断信息"))
                         }
                     )
                 }
@@ -170,7 +180,8 @@ private fun GuideRoot(
     notificationGranted: Boolean,
     liveUpdateGranted: Boolean,
     onRefreshPermissionStates: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit
+    onOpenAccessibilitySettings: () -> Unit,
+    onExportDiagnostics: () -> Unit
 ) {
     val activityContext = LocalContext.current
     val appContext = activityContext.applicationContext
@@ -360,7 +371,8 @@ private fun GuideRoot(
         ) {
             TopBar(
                 onModel = { showModel = true },
-                onAccess = { showPermissionSetup = true }
+                onAccess = { showPermissionSetup = true },
+                onDiagnostics = onExportDiagnostics
             )
 
             if (!accessibilityConnected) {
@@ -421,7 +433,7 @@ private fun GuideRoot(
 }
 
 @Composable
-private fun TopBar(onModel: () -> Unit, onAccess: () -> Unit) {
+private fun TopBar(onModel: () -> Unit, onAccess: () -> Unit, onDiagnostics: () -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 22.dp),
@@ -435,6 +447,7 @@ private fun TopBar(onModel: () -> Unit, onAccess: () -> Unit) {
             }
             TextButton(onClick = onModel) { Text(stringResource(R.string.model_button), color = Muted, fontSize = 12.sp) }
             TextButton(onClick = onAccess) { Text(stringResource(R.string.access_button), color = Muted, fontSize = 12.sp) }
+            TextButton(onClick = onDiagnostics) { Text("诊断", color = Muted, fontSize = 12.sp) }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
     }
