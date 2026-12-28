@@ -325,18 +325,34 @@ class GuideAccessibilityService : AccessibilityService() {
                             val hardwareBuffer = screenshot.hardwareBuffer
                             var wrappedBitmap: Bitmap? = null
                             var softwareBitmap: Bitmap? = null
+                            var scaledBitmap: Bitmap? = null
                             val bytes = try {
                                 wrappedBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
                                 softwareBitmap = wrappedBitmap?.copy(Bitmap.Config.ARGB_8888, true)
                                 softwareBitmap?.let { bitmap ->
+                                    // Keep screenshot IPC and visual-model memory bounded on high-density phones.
+                                    val maxDimension = maxOf(bitmap.width, bitmap.height)
+                                    val exportBitmap = if (maxDimension > 2_048) {
+                                        val scale = 2_048f / maxDimension.toFloat()
+                                        val targetWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+                                        val targetHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+                                        Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+                                            .also { scaledBitmap = it }
+                                    } else {
+                                        bitmap
+                                    }
                                     WipingByteArrayOutputStream().use { output ->
-                                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                        exportBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
                                         output.copyAndWipe()
                                     }
                                 }
                             } catch (_: Exception) {
                                 null
                             } finally {
+                                scaledBitmap?.let { bitmap ->
+                                    runCatching { bitmap.eraseColor(android.graphics.Color.TRANSPARENT) }
+                                    bitmap.recycle()
+                                }
                                 softwareBitmap?.let { bitmap ->
                                     runCatching { bitmap.eraseColor(android.graphics.Color.TRANSPARENT) }
                                     bitmap.recycle()
