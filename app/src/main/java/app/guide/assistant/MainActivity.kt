@@ -113,6 +113,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accessibilityBridgeClient = GuideAccessibilityBridgeClient(this)
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "main:onCreate pid=" + android.os.Process.myPid() + " pss_kb=" + android.os.Debug.getPss()
+        )
         refreshPermissionStates()
         if (accessibilitySystemEnabled.value) accessibilityBridgeClient.bind()
         setContent {
@@ -324,6 +328,11 @@ private fun GuideRoot(
                     if (activeEngine == null || !activeEngine.isReady) {
                         activeEngine = MnnLocalEngine(File(modelInstaller.modelDirectoryPath()))
                         activeEngine.load()
+                        GuideAccessibilityLifecycleLog.record(
+                            activityContext,
+                            "main:mnn_loaded pid=" + android.os.Process.myPid() +
+                                " pss_kb=" + android.os.Debug.getPss()
+                        )
                         engineState.value = activeEngine
                     }
                     val rawAnswer = activeEngine.generate(value).text
