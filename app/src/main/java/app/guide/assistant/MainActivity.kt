@@ -98,7 +98,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermissionStates()
         AccessibilityKeepAliveService.sync(this, accessibilitySystemEnabled.value)
-        accessibilityBridgeClient.bind()
+        if (accessibilitySystemEnabled.value) {
+            accessibilityBridgeClient.bind()
+        } else {
+            accessibilityBridgeClient.close()
+        }
     }
 
     override fun onDestroy() {
@@ -109,8 +113,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accessibilityBridgeClient = GuideAccessibilityBridgeClient(this)
-        accessibilityBridgeClient.bind()
         refreshPermissionStates()
+        if (accessibilitySystemEnabled.value) accessibilityBridgeClient.bind()
         setContent {
             GuideTheme {
                 var preflight by remember { mutableStateOf<app.guide.assistant.security.DevicePreflightResult?>(null) }
@@ -246,8 +250,8 @@ private fun GuideRoot(
         onRefreshPermissionStates()
     }
 
-    LaunchedEffect(accessibilitySetupComplete, accessibilityCheckRequest) {
-        if (!accessibilitySetupComplete) {
+    LaunchedEffect(accessibilitySetupComplete, accessibilitySystemEnabled, accessibilityCheckRequest) {
+        if (!accessibilitySetupComplete || !accessibilitySystemEnabled) {
             accessibilityConnected = false
             return@LaunchedEffect
         }
