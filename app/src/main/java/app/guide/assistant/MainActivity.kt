@@ -357,11 +357,11 @@ private fun GuideRoot(
     fun appendToolEvent(messageId: Long, event: ToolExecutionEvent) {
         updateAssistantMessage(messageId) { current ->
             val existingIndex = current.toolEvents.indexOfFirst { it.id == event.id }
-            val updatedEvents = if (existingIndex < 0) {
+            val updatedEvents = (if (existingIndex < 0) {
                 current.toolEvents + event
             } else {
                 current.toolEvents.toMutableList().also { it[existingIndex] = event }
-            }
+            }).takeLast(MAX_RETAINED_TOOL_EVENTS)
             current.copy(
                 toolEvents = updatedEvents,
                 processSummary = if (event.status == ToolEventStatus.RUNNING) {
@@ -378,6 +378,10 @@ private fun GuideRoot(
         if (userText.isEmpty() || generating || selectedTab != 0) return
 
         input = ""
+        while (messages.size > MAX_RETAINED_MESSAGES - 2) {
+            messages.removeAt(0)
+            if (messages.isNotEmpty()) messages.removeAt(0)
+        }
         messages.add(ConversationMessage(nextMessageId++, true, userText))
         val assistantMessageId = nextMessageId++
         messages.add(
@@ -439,6 +443,15 @@ private fun GuideRoot(
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                runCatching {
+                    updateAssistantMessage(assistantMessageId) {
+                        it.copy(
+                            text = "本轮处理已取消。",
+                            processStatus = ConversationProcessStatus.FAILED,
+                            processSummary = "本轮处理已取消。"
+                        )
+                    }
+                }
                 throw cancelled
             } catch (error: Exception) {
                 val detail = error.message
