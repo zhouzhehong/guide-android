@@ -139,16 +139,14 @@ class ModelDownloadJobService : JobService() {
                 snapshot.totalBytes
             )
             runCatching {
-                NotificationManager::class.java.let { managerClass ->
-                    getSystemService(managerClass)?.notify(
-                        ModelDownloadNotifications.NOTIFICATION_ID,
-                        ModelDownloadNotifications.paused(
-                            this,
-                            snapshot.downloadedBytes,
-                            snapshot.totalBytes
-                        )
+                getSystemService(NotificationManager::class.java)?.notify(
+                    ModelDownloadNotifications.NOTIFICATION_ID,
+                    ModelDownloadNotifications.paused(
+                        this,
+                        snapshot.downloadedBytes,
+                        snapshot.totalBytes
                     )
-                }
+                )
             }
         }
         worker?.cancel()
