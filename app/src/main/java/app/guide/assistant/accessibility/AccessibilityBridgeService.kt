@@ -62,7 +62,10 @@ class AccessibilityBridgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         messenger = Messenger(IncomingHandler(this))
-        GuideAccessibilityLifecycleLog.record(this, "bridge:onCreate pid=" + Process.myPid())
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "bridge:onCreate pid=" + Process.myPid() + " pss_kb=" + android.os.Debug.getPss()
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
