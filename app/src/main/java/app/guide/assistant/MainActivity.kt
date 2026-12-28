@@ -1,6 +1,7 @@
 package app.guide.assistant
 
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.system.GuideActionDispatcher
@@ -63,14 +64,25 @@ private val Accent = Color(0xFFE9783D)
 private val UserSurface = Color(0xFFF0EFEA)
 
 class MainActivity : ComponentActivity() {
-    // Read the persisted system setting before Compose draws its first frame.
-    // A hard-coded false here caused a false onboarding screen on cold starts.
-    private val accessibilityEnabled = mutableStateOf<Boolean?>(null)
+    private lateinit var accessibilityBridgeClient: GuideAccessibilityBridgeClient
+
+    // Keep the current Android setting separate from the one-time onboarding state.
+    // Some OEM builds can temporarily fail to report an already-granted service after
+    // the app process is recreated; that must not replay first-run authorization onboarding.
+    private val accessibilitySetupComplete = mutableStateOf<Boolean?>(null)
+    private val accessibilitySystemEnabled = mutableStateOf(false)
     private val notificationGranted = mutableStateOf(false)
     private val liveUpdateGranted = mutableStateOf(false)
 
     private fun refreshPermissionStates() {
-        accessibilityEnabled.value = GuideAccessibilityService.isEnabled(this)
+        val systemAccessibilityEnabled = GuideAccessibilityService.isEnabled(this)
+        val onboardingPrefs = getSharedPreferences("guide_permission_setup", MODE_PRIVATE)
+        if (systemAccessibilityEnabled) {
+            onboardingPrefs.edit().putBoolean("accessibility_authorized_once", true).apply()
+        }
+        accessibilitySystemEnabled.value = systemAccessibilityEnabled
+        accessibilitySetupComplete.value = accessibilitySystemEnabled.value ||
+            onboardingPrefs.getBoolean("accessibility_authorized_once", false)
 
         val manager = getSystemService(NotificationManager::class.java)
         val runtimeNotificationPermission = Build.VERSION.SDK_INT < 33 ||
@@ -85,12 +97,28 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionStates()
-        AccessibilityKeepAliveService.sync(this, accessibilityEnabled.value == true)
+        AccessibilityKeepAliveService.sync(this, accessibilitySystemEnabled.value)
+        if (accessibilitySystemEnabled.value) {
+            accessibilityBridgeClient.bind()
+        } else {
+            accessibilityBridgeClient.close()
+        }
+    }
+
+    override fun onDestroy() {
+        if (::accessibilityBridgeClient.isInitialized) accessibilityBridgeClient.close()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        accessibilityBridgeClient = GuideAccessibilityBridgeClient(this)
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "main:onCreate pid=" + android.os.Process.myPid() + " pss_kb=" + android.os.Debug.getPss()
+        )
         refreshPermissionStates()
+        if (accessibilitySystemEnabled.value) accessibilityBridgeClient.bind()
         setContent {
             GuideTheme {
                 var preflight by remember { mutableStateOf<app.guide.assistant.security.DevicePreflightResult?>(null) }
@@ -102,9 +130,11 @@ class MainActivity : ComponentActivity() {
                 when {
                     preflight == null -> PreflightLoadingScreen()
                     preflight?.allowed == false -> DeviceGateScreen(requireNotNull(preflight))
-                    accessibilityEnabled.value == null -> PreflightLoadingScreen()
+                    accessibilitySetupComplete.value == null -> PreflightLoadingScreen()
                     else -> GuideRoot(
-                        accessibilityEnabled = accessibilityEnabled.value == true,
+                        accessibilitySetupComplete = accessibilitySetupComplete.value == true,
+                        accessibilitySystemEnabled = accessibilitySystemEnabled.value,
+                        accessibilityBridgeClient = accessibilityBridgeClient,
                         notificationGranted = notificationGranted.value,
                         liveUpdateGranted = liveUpdateGranted.value,
                         onRefreshPermissionStates = ::refreshPermissionStates,
@@ -176,7 +206,9 @@ private fun GuideTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun GuideRoot(
-    accessibilityEnabled: Boolean,
+    accessibilitySetupComplete: Boolean,
+    accessibilitySystemEnabled: Boolean,
+    accessibilityBridgeClient: GuideAccessibilityBridgeClient,
     notificationGranted: Boolean,
     liveUpdateGranted: Boolean,
     onRefreshPermissionStates: () -> Unit,
@@ -200,16 +232,16 @@ private fun GuideRoot(
     var liveUpdateSettingsAttempted by rememberSaveable {
         mutableStateOf(onboardingPrefs.getBoolean("live_update_settings_attempted", false))
     }
-    var accessibilityConnected by remember {
-        mutableStateOf(GuideAccessibilityService.isConnected())
-    }
+    var accessibilityConnected by remember { mutableStateOf(false) }
     var accessibilityCheckRequest by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(1L) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
-    val actionDispatcher = remember(activityContext) { GuideActionDispatcher(activityContext) }
+    val actionDispatcher = remember(activityContext, accessibilityBridgeClient) {
+        GuideActionDispatcher(activityContext, accessibilityBridgeClient)
+    }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
     var generating by remember { mutableStateOf(false) }
     val thinkingLabel = stringResource(R.string.thinking_label)
@@ -222,22 +254,22 @@ private fun GuideRoot(
         onRefreshPermissionStates()
     }
 
-    LaunchedEffect(accessibilityEnabled, accessibilityCheckRequest) {
-        if (!accessibilityEnabled) {
+    LaunchedEffect(accessibilitySetupComplete, accessibilitySystemEnabled, accessibilityCheckRequest) {
+        if (!accessibilitySetupComplete || !accessibilitySystemEnabled) {
             accessibilityConnected = false
             return@LaunchedEffect
         }
         while (true) {
-            accessibilityConnected = GuideAccessibilityService.isConnected()
+            accessibilityConnected = accessibilityBridgeClient.isServiceConnected()
             delay(2_000L)
         }
     }
-    LaunchedEffect(accessibilityEnabled, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
+    LaunchedEffect(accessibilitySetupComplete, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
         if (notificationGranted && liveUpdateGranted) {
             permissionSetupDismissed = true
             showPermissionSetup = false
             onboardingPrefs.edit().putBoolean("permission_setup_dismissed", true).apply()
-        } else if (accessibilityEnabled && !permissionSetupDismissed) {
+        } else if (accessibilitySetupComplete && !permissionSetupDismissed) {
             if (
                 !notificationGranted &&
                 Build.VERSION.SDK_INT >= 33 &&
@@ -296,6 +328,11 @@ private fun GuideRoot(
                     if (activeEngine == null || !activeEngine.isReady) {
                         activeEngine = MnnLocalEngine(File(modelInstaller.modelDirectoryPath()))
                         activeEngine.load()
+                        GuideAccessibilityLifecycleLog.record(
+                            activityContext,
+                            "main:mnn_loaded pid=" + android.os.Process.myPid() +
+                                " pss_kb=" + android.os.Debug.getPss()
+                        )
                         engineState.value = activeEngine
                     }
                     val rawAnswer = activeEngine.generate(value).text
@@ -324,7 +361,7 @@ private fun GuideRoot(
         }
     }
 
-    if (!accessibilityEnabled) {
+    if (!accessibilitySetupComplete) {
         AccessibilitySetupScreen(onOpenSettings = onOpenAccessibilitySettings)
         return
     }
@@ -336,6 +373,7 @@ private fun GuideRoot(
             notificationGranted = notificationGranted,
             liveUpdateGranted = liveUpdateGranted,
             accessibilityConnected = accessibilityConnected,
+            accessibilitySystemEnabled = accessibilitySystemEnabled,
             liveUpdateSettingsAvailable = isLiveUpdateSettingsAvailable(activityContext),
             onRequestNotificationPermission = {
                 if (Build.VERSION.SDK_INT >= 33 &&
@@ -381,12 +419,19 @@ private fun GuideRoot(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "无障碍授权仍保留，但系统服务暂未连接。Android 会管理服务重新绑定；如果长时间未恢复，请检查系统无障碍设置。",
+                        if (accessibilitySystemEnabled) {
+                            "Android 当前仍报告无障碍授权已开启，但服务实例暂未连接。重新打开应用不会修复系统绑定；请先检查系统状态。"
+                        } else {
+                            "Guide 记录到你此前已完成无障碍授权，但 Android 当前未确认授权处于开启状态。为避免重复首次引导，应用不会自动再次弹出授权页；请手动检查系统状态。"
+                        },
                         color = Muted,
                         fontSize = 11.sp,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { accessibilityCheckRequest += 1 }) {
+                    TextButton(onClick = {
+                        onRefreshPermissionStates()
+                        accessibilityCheckRequest += 1
+                    }) {
                         Text("重新检查", color = Muted, fontSize = 11.sp)
                     }
                     TextButton(onClick = onOpenAccessibilitySettings) {

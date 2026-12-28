@@ -46,8 +46,15 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
+            android:name=".accessibility.AccessibilityBridgeService"
+            android:exported="false"
+            android:process=":a11y"
+            android:stopWithTask="false" />
+
+        <service
             android:name=".accessibility.AccessibilityKeepAliveService"
             android:exported="false"
+            android:process=":a11y"
             android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -57,6 +64,7 @@
 
         <service
             android:name=".accessibility.GuideAccessibilityService"
+            android:process=":a11y"
             android:description="@string/accessibility_service_description"
             android:exported="true"
             android:stopWithTask="false"

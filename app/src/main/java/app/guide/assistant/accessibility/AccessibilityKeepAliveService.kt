@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -12,8 +13,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import app.guide.assistant.MainActivity
 import java.io.File
+import java.io.RandomAccessFile
 
 /**
  * A user-visible foreground process guard for the explicitly enabled accessibility feature.
@@ -27,51 +28,23 @@ class AccessibilityKeepAliveService : Service() {
         private const val CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
 
-        private val startLock = Any()
-
-        @Volatile
-        private var startRequested = false
-
         /**
-         * Idempotent process-level start. Returning to MainActivity must not issue another
-         * start request when the same keepalive instance is already running. The
-         * AccessibilityService itself remains exclusively system-bound.
+         * This call originates in the main process while the Activity is visible. Do not keep
+         * a process-local "already started" flag here: this object is loaded separately in
+         * :a11y, so a flag in the UI process cannot truthfully describe the remote service.
+         * Repeated start requests are idempotent; onStartCommand refreshes the existing monitor.
          */
         fun sync(context: Context, enabled: Boolean) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, AccessibilityKeepAliveService::class.java)
-
             if (!enabled) {
-                synchronized(startLock) {
-                    startRequested = false
-                }
                 appContext.stopService(intent)
-                return
-            }
-
-            val shouldStart = synchronized(startLock) {
-                if (startRequested) {
-                    false
-                } else {
-                    startRequested = true
-                    true
-                }
-            }
-
-            if (!shouldStart) {
-                GuideAccessibilityLifecycleLog.record(
-                    appContext,
-                    "keepalive:duplicate_start_skipped"
-                )
                 return
             }
 
             runCatching {
                 appContext.startForegroundService(intent)
             }.onFailure { error ->
-                synchronized(startLock) {
-                    startRequested = false
-                }
                 GuideAccessibilityLifecycleLog.record(
                     appContext,
                     "keepalive:start_failed:" + (error.message ?: error.javaClass.simpleName)
@@ -108,12 +81,12 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        synchronized(startLock) {
-            startRequested = true
-        }
         ensureNotificationChannel()
         startAsForeground()
-        GuideAccessibilityLifecycleLog.record(this, "keepalive:onCreate pid=" + Process.myPid())
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "keepalive:onCreate pid=" + Process.myPid() + " pss_kb=" + android.os.Debug.getPss()
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -137,9 +110,6 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(monitor)
-        synchronized(startLock) {
-            startRequested = false
-        }
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onDestroy")
         super.onDestroy()
     }
@@ -182,7 +152,8 @@ class AccessibilityKeepAliveService : Service() {
         }
 
     private fun buildNotification(connected: Boolean): Notification {
-        val openApp = Intent(this, MainActivity::class.java).apply {
+        val openApp = Intent().apply {
+            component = ComponentName(packageName, packageName + ".MainActivity")
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -219,21 +190,38 @@ internal object GuideAccessibilityLifecycleLog {
     private const val MAX_BYTES = 48 * 1024L
     private const val RETAIN_BYTES = 24 * 1024
 
+    /**
+     * The log lives in app-private storage shared by the main and :a11y processes.
+     * A JVM monitor alone is process-local, so every read/modify/write is also guarded
+     * by an OS file lock to prevent interleaved appends and truncation across processes.
+     */
     @Synchronized
     fun record(context: Context, event: String) {
         runCatching {
             val file = File(context.filesDir, FILE_NAME)
-            if (file.exists() && file.length() > MAX_BYTES) {
-                val tail = file.readText().takeLast(RETAIN_BYTES)
-                file.writeText(tail)
+            RandomAccessFile(file, "rw").use { log ->
+                log.channel.lock().use {
+                    if (log.length() > MAX_BYTES) {
+                        val retainedSize = minOf(log.length(), RETAIN_BYTES.toLong()).toInt()
+                        val tail = ByteArray(retainedSize)
+                        log.seek(log.length() - retainedSize)
+                        log.readFully(tail)
+                        log.setLength(0L)
+                        log.seek(0L)
+                        log.write(tail)
+                        tail.fill(0)
+                    }
+
+                    val line = System.currentTimeMillis().toString() +
+                        "\tpid=" + Process.myPid() + "\t" + event.take(300) + "\n"
+                    log.seek(log.length())
+                    log.write(line.toByteArray(Charsets.UTF_8))
+                }
             }
-            file.appendText(
-                System.currentTimeMillis().toString() +
-                    "\tpid=" + Process.myPid() + "\t" + event.take(300) + "\n"
-            )
         }
     }
 
+    @Synchronized
     fun export(context: Context): String {
         val output = StringBuilder()
         output.appendLine("Guide accessibility diagnostics")
@@ -244,8 +232,10 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("sdk=" + android.os.Build.VERSION.SDK_INT)
         output.appendLine("manufacturer=" + android.os.Build.MANUFACTURER.take(80))
         output.appendLine("device=" + android.os.Build.DEVICE.take(80))
-        output.appendLine("accessibility_state=" + GuideAccessibilityService.connectionState(context).name)
-        output.appendLine("keepalive_process_pid=" + Process.myPid())
+        output.appendLine("accessibility_authorized=" + GuideAccessibilityService.isEnabled(context))
+        output.appendLine("accessibility_service_process=" + context.packageName + ":a11y")
+        output.appendLine("service_instance_state=see a11y lifecycle entries below")
+        output.appendLine("diagnostic_export_process_pid=" + Process.myPid())
 
         val activityManager = context.getSystemService(android.app.ActivityManager::class.java)
         val exits = runCatching {
@@ -264,9 +254,26 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine()
         output.appendLine("[lifecycle_log]")
         val logFile = File(context.filesDir, FILE_NAME)
-        output.appendLine(if (logFile.exists()) {
-            runCatching { logFile.readText().takeLast(RETAIN_BYTES) }.getOrDefault("log_read_failed")
-        } else "no_lifecycle_log")
+        val lifecycleText = if (logFile.exists()) {
+            runCatching {
+                RandomAccessFile(logFile, "rw").use { log ->
+                    log.channel.lock().use {
+                        val readSize = minOf(log.length(), RETAIN_BYTES.toLong()).toInt()
+                        val bytes = ByteArray(readSize)
+                        log.seek(log.length() - readSize)
+                        log.readFully(bytes)
+                        try {
+                            String(bytes, Charsets.UTF_8)
+                        } finally {
+                            bytes.fill(0)
+                        }
+                    }
+                }
+            }.getOrDefault("log_read_failed")
+        } else {
+            "no_lifecycle_log"
+        }
+        output.appendLine(lifecycleText)
         return output.toString().takeLast(32_000)
     }
 }
