@@ -255,9 +255,9 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("[historical_process_exits]")
         exits.forEach { info ->
             output.appendLine(
-                "time=\${info.timestamp}\tpid=\${info.pid}\treason=\${info.reason}" +
-                    "\tstatus=\${info.status}\timportance=\${info.importance}" +
-                    "\tprocess=\${info.processName.take(120)}\tdescription=\${info.description.orEmpty().take(240)}"
+                "time=${info.timestamp}\tpid=${info.pid}\treason=${info.reason}" +
+                    "\tstatus=${info.status}\timportance=${info.importance}" +
+                    "\tprocess=${info.processName.take(120)}\tdescription=${info.description.orEmpty().take(240)}"
             )
         }
 
