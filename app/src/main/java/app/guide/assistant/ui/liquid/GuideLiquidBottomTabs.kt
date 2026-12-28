@@ -102,7 +102,7 @@ internal fun GuideLiquidBottomTabs(
         var currentIndex by remember(tabsCount) {
             mutableIntStateOf(selectedIndexProvider().fastCoerceIn(0, tabsCount - 1))
         }
-        val dampedDragAnimation = remember(animationScope, tabsCount) {
+        val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedIndexProvider().toFloat(),
@@ -147,7 +147,7 @@ internal fun GuideLiquidBottomTabs(
                 }
         }
 
-        val interactiveHighlight = remember(animationScope, tabWidth, isLtr) {
+        val interactiveHighlight = remember(animationScope, tabWidth, isLtr, dampedDragAnimation) {
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, _ ->
