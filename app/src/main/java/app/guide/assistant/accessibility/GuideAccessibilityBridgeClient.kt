@@ -42,6 +42,8 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
     private var remoteMessenger: Messenger? = null
 
     private var isBound = false
+    @Volatile
+    private var closed = false
     private var connectionSignal = CompletableDeferred<Messenger?>()
 
     private val responseMessenger = Messenger(
@@ -79,7 +81,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
             }
             if (shouldUnbind) runCatching { appContext.unbindService(this) }
             failPendingRequests()
-            mainHandler.postDelayed({ bind() }, 500L)
+            if (!closed) mainHandler.postDelayed({ bind() }, 500L)
         }
 
         override fun onNullBinding(name: ComponentName?) {
@@ -103,7 +105,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         }
 
         synchronized(lock) {
-            if (isBound || remoteMessenger != null) return
+            if (closed || isBound || remoteMessenger != null) return
             isBound = true
             connectionSignal = CompletableDeferred()
         }
@@ -294,6 +296,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
 
     override fun close() {
         val unbind = synchronized(lock) {
+            closed = true
             val wasBound = isBound
             isBound = false
             remoteMessenger = null
