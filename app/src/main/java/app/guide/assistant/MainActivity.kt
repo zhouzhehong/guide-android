@@ -1,6 +1,7 @@
 package app.guide.assistant
 
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionStates()
+        AccessibilityKeepAliveService.sync(this, accessibilityEnabled.value == true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -209,13 +211,13 @@ private fun GuideRoot(
     }
 
     LaunchedEffect(accessibilityEnabled, accessibilityCheckRequest) {
-        if (accessibilityEnabled) {
-            var attempts = 0
-            while (!accessibilityConnected && attempts < 24) {
-                delay(500L)
-                accessibilityConnected = GuideAccessibilityService.isConnected()
-                attempts += 1
-            }
+        if (!accessibilityEnabled) {
+            accessibilityConnected = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            accessibilityConnected = GuideAccessibilityService.isConnected()
+            delay(1_500L)
         }
     }
 
@@ -367,13 +369,16 @@ private fun GuideRoot(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "无障碍授权仍保留，Android 正在恢复服务连接；通常不需要重新开启。",
+                        "无障碍授权仍保留，但系统服务暂未连接。指南会保持后台服务并持续检查连接状态。",
                         color = Muted,
                         fontSize = 11.sp,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { accessibilityCheckRequest += 1 }) {
                         Text("重新检查", color = Muted, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = onOpenAccessibilitySettings) {
+                        Text("查看系统状态", color = Muted, fontSize = 11.sp)
                     }
                 }
             }
