@@ -258,17 +258,21 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         withContext(Dispatchers.IO) {
             try {
                 ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-                    val output = ByteArrayOutputStream(16 * 1024)
-                    val buffer = ByteArray(8 * 1024)
-                    var total = 0
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        if (total > maxBytes) throw IOException("Accessibility payload exceeds its size limit.")
-                        output.write(buffer, 0, count)
+                    val output = WipingPipeOutputStream()
+                    try {
+                        val buffer = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > maxBytes) throw IOException("Accessibility payload exceeds its size limit.")
+                            output.write(buffer, 0, count)
+                        }
+                        output.copyAndWipe()
+                    } finally {
+                        output.close()
                     }
-                    output.toByteArray()
                 }
             } catch (_: Exception) {
                 runCatching { descriptor.close() }
@@ -304,5 +308,20 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
             }
         }
         failPendingRequests()
+    }
+}
+
+
+private class WipingPipeOutputStream : ByteArrayOutputStream(16 * 1024) {
+    fun copyAndWipe(): ByteArray {
+        val result = toByteArray()
+        buf.fill(0)
+        reset()
+        return result
+    }
+
+    override fun close() {
+        buf.fill(0)
+        reset()
     }
 }
