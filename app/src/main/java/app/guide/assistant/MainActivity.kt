@@ -2,6 +2,7 @@ package app.guide.assistant
 
 import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
+import app.guide.assistant.accessibility.AccessibilityRecoveryManager
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
@@ -14,11 +15,14 @@ import app.guide.assistant.model.MnnLocalEngine
 
 import android.os.Bundle
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.provider.Settings
 import android.Manifest
 import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -85,6 +89,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermissionStates()
         AccessibilityKeepAliveService.sync(this, accessibilityEnabled.value == true)
+        AccessibilityRecoveryManager.requestCheck(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -192,6 +197,10 @@ private fun GuideRoot(
     var accessibilityConnected by remember {
         mutableStateOf(GuideAccessibilityService.isConnected())
     }
+    var recoveryPermissionGranted by remember {
+        mutableStateOf(AccessibilityRecoveryManager.hasPermission(activityContext))
+    }
+    var showRecoveryGrantHelp by remember { mutableStateOf(false) }
     var accessibilityCheckRequest by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(1L) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
@@ -218,6 +227,7 @@ private fun GuideRoot(
         }
         while (true) {
             accessibilityConnected = GuideAccessibilityService.isConnected()
+            recoveryPermissionGranted = AccessibilityRecoveryManager.hasPermission(activityContext)
             delay(1_500L)
         }
     }
@@ -382,6 +392,14 @@ private fun GuideRoot(
                         Text("查看系统状态", color = Muted, fontSize = 11.sp)
                     }
                 }
+                if (!recoveryPermissionGranted) {
+                    TextButton(
+                        onClick = { showRecoveryGrantHelp = true },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("设置自动修复授权", color = Muted, fontSize = 11.sp)
+                    }
+                }
             }
 
             if (messages.isEmpty()) {
@@ -416,6 +434,22 @@ private fun GuideRoot(
                 engineState.value?.close()
                 engineState.value = null
             }
+        )
+    }
+
+    if (showRecoveryGrantHelp) {
+        AccessibilityRecoveryGrantDialog(
+            onCopyCommand = {
+                val clipboard = activityContext.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText(
+                        "Guide accessibility recovery grant",
+                        AccessibilityRecoveryGrantDialog.ADB_COMMAND
+                    )
+                )
+                Toast.makeText(activityContext, "授权命令已复制", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showRecoveryGrantHelp = false }
         )
     }
 
