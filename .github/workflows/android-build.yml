@@ -3,9 +3,9 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/apple-style-chat-ui]
   pull_request:
-    branches: [main]
+    branches: [main, feat/accessibility-isolated-process]
   workflow_dispatch:
 
 permissions:
