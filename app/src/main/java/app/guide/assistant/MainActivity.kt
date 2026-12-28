@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -24,7 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -143,6 +145,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep a continuous white canvas behind the system bars, while keeping
+        // interactive content within status-bar, cutout and navigation safe areas.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         accessibilityBridgeClient = GuideAccessibilityBridgeClient(this)
         GuideAccessibilityLifecycleLog.record(
             this,
@@ -232,7 +247,23 @@ private fun GuideTheme(content: @Composable () -> Unit) {
             secondary = GuideSecondary
         ),
         typography = Typography().let { base ->
-            base.copy(bodyLarge = base.bodyLarge.copy(fontFamily = GuideFontFamily))
+            base.copy(
+                displayLarge = base.displayLarge.copy(fontFamily = GuideFontFamily),
+                displayMedium = base.displayMedium.copy(fontFamily = GuideFontFamily),
+                displaySmall = base.displaySmall.copy(fontFamily = GuideFontFamily),
+                headlineLarge = base.headlineLarge.copy(fontFamily = GuideFontFamily),
+                headlineMedium = base.headlineMedium.copy(fontFamily = GuideFontFamily),
+                headlineSmall = base.headlineSmall.copy(fontFamily = GuideFontFamily),
+                titleLarge = base.titleLarge.copy(fontFamily = GuideFontFamily),
+                titleMedium = base.titleMedium.copy(fontFamily = GuideFontFamily),
+                titleSmall = base.titleSmall.copy(fontFamily = GuideFontFamily),
+                bodyLarge = base.bodyLarge.copy(fontFamily = GuideFontFamily),
+                bodyMedium = base.bodyMedium.copy(fontFamily = GuideFontFamily),
+                bodySmall = base.bodySmall.copy(fontFamily = GuideFontFamily),
+                labelLarge = base.labelLarge.copy(fontFamily = GuideFontFamily),
+                labelMedium = base.labelMedium.copy(fontFamily = GuideFontFamily),
+                labelSmall = base.labelSmall.copy(fontFamily = GuideFontFamily)
+            )
         },
         content = content
     )
@@ -516,7 +547,7 @@ private fun GuideRoot(
             Modifier
                 .fillMaxSize()
                 .imePadding()
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             Column(Modifier.fillMaxSize()) {
                 GuideTopBar(

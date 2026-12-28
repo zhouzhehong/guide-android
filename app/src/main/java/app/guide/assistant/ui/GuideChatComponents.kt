@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import app.guide.assistant.R
 import androidx.compose.runtime.Composable
@@ -57,14 +54,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import app.guide.assistant.ui.liquid.GuideLiquidBottomTabs
+import app.guide.assistant.ui.liquid.LiquidBottomTab
 import app.guide.assistant.system.ToolEventStatus
 import app.guide.assistant.system.ToolExecutionEvent
 
@@ -220,7 +214,7 @@ internal fun GuideEmptyState(
         Spacer(Modifier.height(9.dp))
         Text(
             "和指南聊聊，或让它帮你处理手机上的事情。",
-            color = GuideMuted,
+            color = GuideInk,
             fontSize = 14.sp,
             lineHeight = 22.sp
         )
@@ -237,7 +231,7 @@ internal fun GuideEmptyState(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("试着从这里开始", color = GuideMuted, fontSize = 11.sp)
+                    Text("试着从这里开始", color = GuideInk, fontSize = 11.sp)
                     Text("帮我规划今天的安排", color = GuideInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
                 Text("↗", color = GuideMuted, fontSize = 18.sp)
@@ -456,7 +450,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
                     .fillMaxWidth()
                     .padding(start = 1.dp, top = 5.dp, bottom = 5.dp)
             ) {
-                Text("处理摘要", color = GuideMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("处理摘要", color = GuideInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     message.processSummary.ifBlank {
@@ -467,7 +461,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
                     lineHeight = 19.sp
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("工具调用记录", color = GuideMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("工具调用记录", color = GuideInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 if (message.toolEvents.isEmpty()) {
                     Text(
@@ -533,7 +527,7 @@ private fun ToolEventRow(event: ToolExecutionEvent) {
                     Text("${it} ms", color = Color(0xFF9A9EA4), fontSize = 10.sp)
                 }
             }
-            Text(event.purpose, color = GuideMuted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text(event.purpose, color = GuideInk, fontSize = 11.sp, lineHeight = 16.sp)
             if (event.resultSummary.isNotBlank()) {
                 Text(
                     event.resultSummary,
@@ -553,72 +547,21 @@ internal fun GuideBottomNavigation(
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .width(190.dp)
-            .height(62.dp)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RoundedCornerShape(31.dp) },
-                effects = {
-                    vibrancy()
-                    blur(9.dp.toPx())
-                    lens(16.dp.toPx(), 10.dp.toPx())
-                },
-                onDrawSurface = {
-                    drawRect(Color.White.copy(alpha = 0.48f))
-                }
-            )
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    GuideLiquidBottomTabs(
+        selectedTabIndex = { selectedTab },
+        onTabSelected = onSelectTab,
+        backdrop = backdrop,
+        tabsCount = 2,
+        modifier = modifier.width(220.dp).height(72.dp)
     ) {
-        NavigationTab(
-            icon = Icons.Filled.Home,
-            label = "主页",
-            selected = selectedTab == 0,
-            onClick = { onSelectTab(0) }
-        )
-        NavigationTab(
-            icon = Icons.Filled.Settings,
-            label = "设置",
-            selected = selectedTab == 1,
-            onClick = { onSelectTab(1) }
-        )
-    }
-}
-
-@Composable
-private fun RowScope.NavigationTab(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .height(54.dp)
-            .clip(RoundedCornerShape(27.dp))
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.Tab
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) GuideInk else GuideMuted,
-            modifier = Modifier.size(19.dp)
-        )
-        Text(
-            label,
-            color = if (selected) GuideInk else GuideMuted,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-        )
+        LiquidBottomTab(onClick = { onSelectTab(0) }) {
+            Icon(Icons.Filled.Home, contentDescription = "主页", tint = GuideInk, modifier = Modifier.size(19.dp))
+            Text("主页", color = GuideMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        }
+        LiquidBottomTab(onClick = { onSelectTab(1) }) {
+            Icon(Icons.Filled.Settings, contentDescription = "设置", tint = GuideInk, modifier = Modifier.size(19.dp))
+            Text("设置", color = GuideMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -641,7 +584,7 @@ internal fun GuideSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("设置", color = GuideInk, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-        Text("管理模型、设备权限和应用信息。", color = GuideMuted, fontSize = 13.sp)
+        Text("管理模型、设备权限和应用信息。", color = GuideInk, fontSize = 13.sp)
         Spacer(Modifier.height(4.dp))
         SettingsRow("本地模型", modelLabel, onModel)
         SettingsRow(
@@ -663,7 +606,7 @@ internal fun GuideSettingsScreen(
         Spacer(Modifier.weight(1f))
         Text(
             "中文字体：苹方-简 Medium · 应用内置",
-            color = Color(0xFF9A9EA4),
+            color = GuideInk,
             fontSize = 11.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
@@ -689,7 +632,7 @@ private fun SettingsRow(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, color = GuideInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(subtitle, color = GuideMuted, fontSize = 11.sp)
+                Text(subtitle, color = GuideInk, fontSize = 11.sp)
             }
             Icon(painterResource(R.drawable.ic_guide_chevron_right), contentDescription = null, tint = GuideMuted, modifier = Modifier.size(18.dp))
         }
@@ -705,10 +648,10 @@ internal fun GuideInfoDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, color = GuideInk, fontWeight = FontWeight.SemiBold) },
-        text = { Text(body, color = GuideMuted, lineHeight = 22.sp) },
+        text = { Text(body, color = GuideInk, lineHeight = 22.sp) },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("知道了", color = GuideInk)
+                Text("知道了", color = GuideMuted)
             }
         },
         containerColor = GuideWhite,

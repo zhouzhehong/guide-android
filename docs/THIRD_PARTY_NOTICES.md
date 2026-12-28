@@ -15,3 +15,13 @@ The repository includes an MIT license. This notice records the source and
 attribution; it does not independently establish that the upstream repository
 has authority to sublicense Apple's PingFang font. Distribution remains
 subject to the font's applicable rights and terms.
+
+
+## Liquid Glass bottom navigation sample
+
+Guide vendors and adapts the `LiquidBottomTabs`, `LiquidBottomTab`,
+`DampedDragAnimation`, `InteractiveHighlight`, and drag-gesture helper sample
+components from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass),
+branch `kmp`. The upstream project is licensed under Apache License 2.0.
+The corresponding license is included at
+`third_party/licenses/ANDROID_LIQUID_GLASS_LICENSE.txt`.

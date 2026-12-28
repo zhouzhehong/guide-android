@@ -4,7 +4,14 @@
 
 Guide uses a restrained Apple-inspired visual language: pure white surfaces, charcoal text, quiet greys, fine separators and generous whitespace. Avoid orange brand accents, warm template styling, neon gradients, heavy cards, decorative mascots and oversized icons. The conversation remains the visual focus.
 
-The home screen follows the supplied ChatGPT mobile reference for its top toolbar, centered welcome state, composer and spacing. The bottom navigation is intentionally different: two actions only (Home and Settings), presented in a compact liquid-glass capsule using the Apache-2.0 Backdrop Compose library. The glass effect is isolated to the navigation surface; the rest of the UI remains calm and flat.
+The home screen follows the supplied ChatGPT mobile reference for its top toolbar, centered welcome state, composer and spacing. The bottom navigation is intentionally different: two actions only (Home and Settings), presented in a compact liquid-glass capsule using the Apache-2.0 Backdrop Compose library. The glass effect is isolated to the navigation surface; the rest of the UI remains calm and flat. The navigation ports the Apache-2.0 LiquidBottomTabs sample interaction from Kyant0/AndroidLiquidGlass: press-to-enlarge, pointer-following drag, cross-tab targeting and spring settling on release.
+
+## System bars and safe areas
+
+- Draw one white app canvas behind transparent system bars so status and navigation areas blend into the page without a colour seam.
+- Keep content inside `WindowInsets.safeDrawing`, including status bars, display cutouts and navigation bars; do not hard-code system-bar heights.
+- Use dark system-bar icons on the white surface and disable contrast scrims where supported.
+- Apply IME insets separately so the composer stays above the keyboard without manually adding another status/navigation padding.
 
 ## Conversation and transparency
 
