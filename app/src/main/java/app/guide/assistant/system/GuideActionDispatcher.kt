@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
 import app.guide.assistant.accessibility.AccessibilityWindowSnapshot
@@ -11,42 +12,145 @@ import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.model.MnnLocalEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
 
-/** A limited bridge from model-planned actions to Android APIs. */
+/** Executes only the small, validated set of Android actions requested by the model. */
 class GuideActionDispatcher(
     context: Context,
     private val accessibilityBridgeClient: GuideAccessibilityBridgeClient
 ) {
     private val appContext = context.applicationContext
     private val packageManager = appContext.packageManager
+    private val nextEventId = AtomicLong(1L)
 
-    suspend fun dispatch(modelOutput: String, engine: MnnLocalEngine): String? {
+    suspend fun dispatch(
+        modelOutput: String,
+        engine: MnnLocalEngine,
+        onToolEvent: (ToolExecutionEvent) -> Unit = {}
+    ): String? {
         val envelope = parseEnvelope(modelOutput) ?: return null
-        val results = mutableListOf<String>()
+        val results = ArrayList<String>(envelope.actions.size)
 
         for (action in envelope.actions) {
-            when (action.optString("type")) {
-                "launch_app" -> {
-                    results += launchApp(action.optString("app").trim())
-                    delay(400)
-                }
-                "set_alarm" -> results += setAlarm(action)
-                "set_timer" -> results += setTimer(action)
-                "open_settings" -> results += openSettings(action.optString("setting"))
-                "inspect_and_interact" -> results += inspectAndInteract(action.optString("task"), engine)
-                else -> results += "未执行不支持的操作类型。"
+            val result = when (action.optString("type")) {
+                "launch_app" -> track(
+                    "打开应用",
+                    "通过 Android 启动指定应用",
+                    onToolEvent
+                ) { launchApp(action.optString("app").trim()) }.also { delay(400L) }
+
+                "set_alarm" -> track(
+                    "设置闹钟",
+                    "调用 Android 闹钟设置界面",
+                    onToolEvent
+                ) { setAlarm(action) }
+
+                "set_timer" -> track(
+                    "启动计时器",
+                    "调用 Android 系统计时器",
+                    onToolEvent
+                ) { setTimer(action) }
+
+                "open_settings" -> track(
+                    "打开系统设置",
+                    "跳转到请求的 Android 设置页面",
+                    onToolEvent
+                ) { openSettings(action.optString("setting")) }
+
+                "inspect_and_interact" -> track(
+                    "手机界面操作",
+                    "读取当前应用界面，并执行受限的用户指定操作",
+                    onToolEvent
+                ) { inspectAndInteract(action.optString("task"), engine) }
+
+                else -> "未执行不支持的操作类型。"
             }
+            if (result.isNotBlank()) results += result
         }
 
         return buildString {
             if (envelope.message.isNotBlank()) append(envelope.message.trim())
-            results.filter { it.isNotBlank() }.forEach {
-                if (isNotEmpty()) append("\n")
-                append(it)
+            results.forEach { result ->
+                if (isNotEmpty()) append('\n')
+                append(result)
             }
         }.ifBlank { "操作请求已处理。" }
+    }
+
+    private suspend fun track(
+        toolName: String,
+        purpose: String,
+        onToolEvent: (ToolExecutionEvent) -> Unit,
+        action: suspend () -> String
+    ): String {
+        val id = nextEventId.getAndIncrement()
+        val startedAt = SystemClock.elapsedRealtime()
+        onToolEvent(
+            ToolExecutionEvent(
+                id = id,
+                toolName = toolName,
+                purpose = purpose,
+                status = ToolEventStatus.RUNNING
+            )
+        )
+
+        return try {
+            val result = action()
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            val failed = isFailureResult(result)
+            onToolEvent(
+                ToolExecutionEvent(
+                    id = id,
+                    toolName = toolName,
+                    purpose = purpose,
+                    status = if (failed) ToolEventStatus.FAILED else ToolEventStatus.COMPLETED,
+                    resultSummary = result.take(180),
+                    durationMs = elapsed
+                )
+            )
+            result
+        } catch (cancelled: CancellationException) {
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            onToolEvent(
+                ToolExecutionEvent(
+                    id = id,
+                    toolName = toolName,
+                    purpose = purpose,
+                    status = ToolEventStatus.FAILED,
+                    resultSummary = "操作已取消。",
+                    durationMs = elapsed
+                )
+            )
+            throw cancelled
+        } catch (error: Exception) {
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            val safeError = error.message
+                ?.replace(Regex("""(?i)(token|password|secret|key)=\S+"""), "$1=[已隐藏]")
+                ?.take(120)
+                .orEmpty()
+            onToolEvent(
+                ToolExecutionEvent(
+                    id = id,
+                    toolName = toolName,
+                    purpose = purpose,
+                    status = ToolEventStatus.FAILED,
+                    resultSummary = safeError.ifBlank { "执行失败：" + error.javaClass.simpleName },
+                    durationMs = elapsed
+                )
+            )
+            "操作失败：" + error.javaClass.simpleName + "。"
+        }
+    }
+
+    private fun isFailureResult(result: String): Boolean {
+        val value = result.lowercase()
+        return listOf(
+            "失败", "无法", "未能", "没有找到", "无效", "已停止",
+            "not found", "failed", "unable"
+        ).any(value::contains)
     }
 
     private data class LauncherTarget(val label: String, val packageName: String, val activityName: String)
@@ -55,9 +159,14 @@ class GuideActionDispatcher(
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return packageManager.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))
             .mapNotNull { info ->
-                val ai = info.activityInfo ?: return@mapNotNull null
-                LauncherTarget(info.loadLabel(packageManager)?.toString().orEmpty(), ai.packageName, ai.name)
-            }.distinctBy { it.packageName }
+                val activity = info.activityInfo ?: return@mapNotNull null
+                LauncherTarget(
+                    info.loadLabel(packageManager)?.toString().orEmpty(),
+                    activity.packageName,
+                    activity.name
+                )
+            }
+            .distinctBy { it.packageName }
     }
 
     private fun launchApp(appName: String): String {
@@ -65,11 +174,14 @@ class GuideActionDispatcher(
         val targets = findLauncherTargets()
         val exact = targets.filter { it.label.equals(appName, ignoreCase = true) }
         val matches = if (exact.isNotEmpty()) exact else targets.filter {
-            it.label.contains(appName, ignoreCase = true) || appName.contains(it.label, ignoreCase = true)
+            it.label.contains(appName, ignoreCase = true) ||
+                appName.contains(it.label, ignoreCase = true)
         }
-        if (matches.isEmpty()) return "没有找到名为“$appName”的可启动应用。"
+        if (matches.isEmpty()) return "没有找到名为“" + appName + "”的可启动应用。"
         if (matches.size > 1) {
-            return "“$appName”匹配到多个应用：" + matches.take(5).joinToString("、") { it.label } + "。请明确要打开哪一个。"
+            return "“" + appName + "”匹配到多个应用：" +
+                matches.take(5).joinToString("、") { it.label } +
+                "。请明确要打开哪一个。"
         }
 
         val target = matches.single()
@@ -79,9 +191,9 @@ class GuideActionDispatcher(
                 .setComponent(ComponentName(target.packageName, target.activityName))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             appContext.startActivity(intent)
-            "已请求 Android 启动：${target.label}。"
+            "已请求 Android 启动：" + target.label + "。"
         } catch (error: Exception) {
-            "启动“${target.label}”失败：${error.javaClass.simpleName}。"
+            "启动“" + target.label + "”失败：" + error.javaClass.simpleName + "。"
         }
     }
 
@@ -123,17 +235,15 @@ class GuideActionDispatcher(
 
     private fun startSystemIntent(intent: Intent, description: String): String = try {
         appContext.startActivity(intent)
-        "已调用 Android 系统接口打开$description；最终设置由系统界面完成。"
+        "已调用 Android 系统接口打开" + description + "；最终设置由系统界面完成。"
     } catch (error: Exception) {
-        "无法打开$description：${error.javaClass.simpleName}。"
+        "无法打开" + description + "：" + error.javaClass.simpleName + "。"
     }
 
     private suspend fun inspectAndInteract(task: String, engine: MnnLocalEngine): String {
         if (task.isBlank()) return "没有提供应用内操作目标。"
-        delay(900)
+        delay(900L)
 
-        // The AccessibilityService now lives in :a11y. All service calls must cross the
-        // Messenger bridge; the main process must never read its process-local singleton.
         var serviceConnected = accessibilityBridgeClient.isServiceConnected()
         val retryDelaysMs = longArrayOf(250L, 500L, 1_000L, 2_000L, 3_000L)
         for ((attempt, waitMs) in retryDelaysMs.withIndex()) {
@@ -178,7 +288,7 @@ class GuideActionDispatcher(
                 appendLine("用户希望在当前 Android 应用中完成：")
                 appendLine(task)
                 if (!visualFallback) {
-                    appendLine("当前前台应用包名：${snapshot?.packageName.orEmpty()}")
+                    appendLine("当前前台应用包名：" + snapshot?.packageName.orEmpty())
                     appendLine("当前无障碍节点树 JSON：")
                     appendLine(snapshot?.toModelJson().orEmpty())
                 } else {
@@ -225,7 +335,7 @@ class GuideActionDispatcher(
             }
             if (next.done) return next.message.ifBlank { "已完成请求的界面操作。" }
 
-            delay(650)
+            delay(650L)
             val nextSnapshot = accessibilityBridgeClient.readActiveWindowSnapshot()
                 ?.let(AccessibilityWindowSnapshot::fromModelJson)
                 ?: return "操作后无法重新读取当前窗口，已停止。"
@@ -253,7 +363,7 @@ class GuideActionDispatcher(
             "pay", "payment", "transfer", "purchase", "delete", "remove account",
             "change password"
         )
-        return terms.any { value.contains(it) }
+        return terms.any(value::contains)
     }
 
     private data class ActionEnvelope(
@@ -270,7 +380,9 @@ class GuideActionDispatcher(
             val json = JSONObject(output.substring(start, end + 1))
             val array = json.optJSONArray("guide_actions") ?: json.optJSONArray("actions") ?: return null
             val actions = ArrayList<JSONObject>(array.length())
-            for (index in 0 until array.length()) array.optJSONObject(index)?.let(actions::add)
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let(actions::add)
+            }
             ActionEnvelope(actions, json.optString("message", ""), json.optBoolean("done", false))
         }.getOrNull()
     }

@@ -1,0 +1,160 @@
+package app.guide.assistant.ui
+
+import android.graphics.Typeface
+import android.content.Context
+import android.text.method.LinkMovementMethod
+import android.widget.TextView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import io.noties.markwon.Markwon
+import io.noties.markwon.ext.tables.TablePlugin
+
+@Composable
+internal fun GuideMarkdown(
+    markdown: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val markwon = remember(context.applicationContext) {
+        GuideMarkdownRenderer.get(context.applicationContext)
+    }
+    val normalized = remember(markdown) { GuideMarkdownPreprocessor.prepare(markdown) }
+
+    if (normalized.isNotBlank()) {
+        AndroidView(
+            modifier = modifier.fillMaxWidth(),
+            factory = { viewContext ->
+                TextView(viewContext).apply {
+                    setTextColor(Color(0xFF202124).toArgb())
+                    textSize = 15.5f
+                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                    includeFontPadding = false
+                    setLineSpacing(4f * resources.displayMetrics.density, 1.18f)
+                    movementMethod = LinkMovementMethod.getInstance()
+                    linksClickable = true
+                    setTextIsSelectable(true)
+                }
+            },
+            update = { textView ->
+                if (textView.tag != normalized) {
+                    markwon.setMarkdown(textView, normalized)
+                    textView.tag = normalized
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Conservative cleanup before Markwon parses the response.
+ *
+ * It normalizes transport line endings and common heading/list markers while
+ * leaving fenced code, links, inline code and table contents untouched.
+ */
+private object GuideMarkdownRenderer {
+    @Volatile
+    private var cached: Markwon? = null
+
+    fun get(context: Context): Markwon {
+        cached?.let { return it }
+        return synchronized(this) {
+            cached ?: Markwon.builder(context.applicationContext)
+                .usePlugin(TablePlugin.create(context.applicationContext))
+                .build()
+                .also { cached = it }
+        }
+    }
+}
+
+internal object GuideMarkdownPreprocessor {
+    private val fenceStart = Regex("^ {0,3}(" + 0x60.toChar() + "{3,}|~{3,})")
+    private val compactHeading = Regex("""^( {0,3}#{1,6})(\S.*)$""")
+    private val unicodeBullet = Regex("""^(\s*)[•●]\s+(.+)$""")
+    private val unicodeNumber = Regex("""^(\s*)(\d+)[、)]\s+(.+)$""")
+    private val heading = Regex("""^ {0,3}#{1,6}(?:\s|$)""")
+    private val listItem = Regex("""^ {0,3}(?:[-+*]\s+|\d+[.)]\s+)""")
+
+    fun prepare(source: String): String {
+        if (source.isBlank()) return ""
+
+        val lines = source
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .split('\n')
+        val output = StringBuilder(source.length + 32)
+        var fenceCharacter: Char? = null
+        var fenceLength = 0
+        var previousWasBlank = true
+        var previousWasListItem = false
+
+        for (rawLine in lines) {
+            val line = if (fenceCharacter == null) rawLine.trimEnd() else rawLine
+            val fenceMatch = fenceStart.find(line)
+
+            if (fenceCharacter != null) {
+                output.append(line).append('\n')
+                val marker = fenceMatch?.groupValues?.getOrNull(1)
+                if (marker != null && marker.firstOrNull() == fenceCharacter && marker.length >= fenceLength) {
+                    fenceCharacter = null
+                    fenceLength = 0
+                }
+                previousWasBlank = line.isBlank()
+                previousWasListItem = false
+                continue
+            }
+
+            if (fenceMatch != null) {
+                if (output.isNotEmpty() && !previousWasBlank) output.append('\n')
+                val marker = fenceMatch.groupValues[1]
+                fenceCharacter = marker.first()
+                fenceLength = marker.length
+                output.append(line).append('\n')
+                previousWasBlank = false
+                previousWasListItem = false
+                continue
+            }
+
+            val normalized = when {
+                compactHeading.matches(line) -> compactHeading.replace(line, "$1 $2")
+                unicodeBullet.matches(line) -> unicodeBullet.replace(line, "$1- $2")
+                unicodeNumber.matches(line) -> unicodeNumber.replace(line, "$1$2. $3")
+                else -> line
+            }
+
+            val isHeading = heading.containsMatchIn(normalized)
+            val isListItem = listItem.containsMatchIn(normalized)
+            val isTableRow = normalized.trimStart().startsWith("|")
+            val needsSeparation = isHeading || (isListItem && !previousWasListItem)
+            if (
+                needsSeparation &&
+                output.isNotEmpty() &&
+                !previousWasBlank &&
+                !isTableRow
+            ) {
+                output.append('\n')
+            }
+
+            if (normalized.isBlank()) {
+                if (output.isNotEmpty() && !previousWasBlank) output.append('\n')
+                previousWasBlank = true
+                previousWasListItem = false
+            } else {
+                output.append(normalized).append('\n')
+                previousWasBlank = false
+                previousWasListItem = isListItem
+            }
+        }
+
+        if (fenceCharacter != null) {
+            output.append(fenceCharacter.toString().repeat(3)).append('\n')
+        }
+
+        return output.toString().trim()
+    }
+}
