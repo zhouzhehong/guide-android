@@ -128,13 +128,20 @@ class GuideActionDispatcher(context: Context) {
         delay(900)
 
         var service = GuideAccessibilityService.current()
-        repeat(12) {
-            if (service == null) {
-                delay(250)
-                service = GuideAccessibilityService.current()
+        // After a cold start or OEM process cleanup, Android may take a moment to rebind
+        // an accessibility service that is still enabled in system settings.
+        repeat(24) {
+            if (service != null) return@repeat
+            delay(500)
+            service = GuideAccessibilityService.current()
+        }
+        if (service == null) {
+            return if (GuideAccessibilityService.isEnabled(appContext)) {
+                "Android 系统仍记录着无障碍授权，但服务尚未重新连接。无需重复开启授权；请稍候后重试，或检查系统是否限制了指南的后台运行。"
+            } else {
+                "无障碍服务当前已在系统设置中关闭。请重新启用指南手机操作服务后再试。"
             }
         }
-        if (service == null) return "无障碍服务尚未取得连接，请确认服务仍处于开启状态。"
 
         var snapshot: AccessibilityWindowSnapshot? = service?.readActiveWindowSnapshot()
         if (isConsequentialTask(task)) {
