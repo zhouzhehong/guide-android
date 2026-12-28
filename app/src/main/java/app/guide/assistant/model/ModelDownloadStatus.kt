@@ -78,13 +78,24 @@ object ModelDownloadScheduler {
             .asSequence()
             .flatten()
             .any { it.id == JOB_ID }
-        if (alreadyScheduled) return JobScheduler.RESULT_SUCCESS
+        val previous = ModelDownloadStatus.read(appContext)
+        if (alreadyScheduled) {
+            if (previous.status != ModelDownloadStatus.RUNNING) {
+                ModelDownloadStatus.write(
+                    appContext,
+                    ModelDownloadStatus.QUEUED,
+                    previous.downloadedBytes,
+                    previous.totalBytes
+                )
+            }
+            return JobScheduler.RESULT_SUCCESS
+        }
 
         ModelDownloadStatus.write(
             appContext,
             ModelDownloadStatus.QUEUED,
-            ModelDownloadStatus.read(appContext).downloadedBytes,
-            ModelDownloadStatus.read(appContext).totalBytes
+            previous.downloadedBytes,
+            previous.totalBytes
         )
 
         val job = JobInfo.Builder(
