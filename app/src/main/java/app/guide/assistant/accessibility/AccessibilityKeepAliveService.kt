@@ -233,4 +233,40 @@ internal object GuideAccessibilityLifecycleLog {
             )
         }
     }
+
+    fun export(context: Context): String {
+        val output = StringBuilder()
+        output.appendLine("Guide accessibility diagnostics")
+        output.appendLine("exported_at_ms=" + System.currentTimeMillis())
+        output.appendLine("app_version=" + runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty())
+        output.appendLine("sdk=" + android.os.Build.VERSION.SDK_INT)
+        output.appendLine("manufacturer=" + android.os.Build.MANUFACTURER.take(80))
+        output.appendLine("device=" + android.os.Build.DEVICE.take(80))
+        output.appendLine("accessibility_state=" + GuideAccessibilityService.connectionState(context).name)
+        output.appendLine("keepalive_process_pid=" + Process.myPid())
+
+        val activityManager = context.getSystemService(android.app.ActivityManager::class.java)
+        val exits = runCatching {
+            activityManager?.getHistoricalProcessExitReasons(context.packageName, 0, 8).orEmpty()
+        }.getOrDefault(emptyList())
+        output.appendLine()
+        output.appendLine("[historical_process_exits]")
+        exits.forEach { info ->
+            output.appendLine(
+                "time=${info.timestamp}\tpid=${info.pid}\treason=${info.reason}" +
+                    "\tstatus=${info.status}\timportance=${info.importance}" +
+                    "\tprocess=${info.processName.take(120)}\tdescription=${info.description.orEmpty().take(240)}"
+            )
+        }
+
+        output.appendLine()
+        output.appendLine("[lifecycle_log]")
+        val logFile = File(context.filesDir, FILE_NAME)
+        output.appendLine(if (logFile.exists()) {
+            runCatching { logFile.readText().takeLast(RETAIN_BYTES) }.getOrDefault("log_read_failed")
+        } else "no_lifecycle_log")
+        return output.toString().takeLast(32_000)
+    }
 }

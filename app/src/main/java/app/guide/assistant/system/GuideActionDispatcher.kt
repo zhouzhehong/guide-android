@@ -8,6 +8,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import app.guide.assistant.accessibility.AccessibilityWindowSnapshot
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.model.MnnLocalEngine
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -128,13 +129,18 @@ class GuideActionDispatcher(context: Context) {
         delay(900)
 
         var service = GuideAccessibilityService.current()
-        // After a cold start or OEM process cleanup, Android may take a moment to rebind
-        // an accessibility service that is still enabled in system settings.
-        var reconnectAttempts = 0
-        while (service == null && reconnectAttempts < 24) {
-            delay(500)
+        // Android owns AccessibilityService binding. These bounded checks only observe a
+        // possible system rebind; they never start, stop, or toggle the accessibility service.
+        val retryDelaysMs = longArrayOf(250L, 500L, 1_000L, 2_000L, 3_000L)
+        for ((attempt, waitMs) in retryDelaysMs.withIndex()) {
+            if (service != null) break
+            delay(waitMs)
             service = GuideAccessibilityService.current()
-            reconnectAttempts += 1
+            GuideAccessibilityLifecycleLog.record(
+                appContext,
+                "dispatcher:accessibility_recheck attempt=" + (attempt + 1) +
+                    " instance_present=" + (service != null)
+            )
         }
         if (service == null) {
             return if (GuideAccessibilityService.isEnabled(appContext)) {
