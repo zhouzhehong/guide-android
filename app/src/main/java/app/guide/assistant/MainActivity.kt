@@ -165,6 +165,8 @@ private fun GuideRoot(
     onRefreshPermissionStates: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit
 ) {
+    val activityContext = LocalContext.current
+    val appContext = activityContext.applicationContext
     var text by rememberSaveable { mutableStateOf("") }
     var showModel by remember { mutableStateOf(false) }
     var showPermissionSetup by rememberSaveable { mutableStateOf(false) }
@@ -181,8 +183,6 @@ private fun GuideRoot(
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val activityContext = LocalContext.current
-    val appContext = activityContext.applicationContext
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
     val actionDispatcher = remember(activityContext) { GuideActionDispatcher(activityContext) }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
