@@ -38,11 +38,11 @@ fun NotificationPermissionSetupScreen(
     onContinue: () -> Unit
 ) {
     val chinese = LocalConfiguration.current.locales[0].language.startsWith("zh")
-    val canvas = Color(0xFFFAF9F6)
-    val ink = Color(0xFF242522)
-    val muted = Color(0xFF777873)
-    val line = Color(0xFFEAE8E2)
-    val accent = Color(0xFFE9783D)
+    val canvas = Color.White
+    val ink = Color(0xFF1F1F1F)
+    val muted = Color(0xFF666666)
+    val line = Color(0xFFE5E5E5)
+    val accent = Color(0xFF555555)
 
     Surface(Modifier.fillMaxSize(), color = canvas) {
         Column(
