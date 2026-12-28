@@ -86,6 +86,7 @@ private object GuideMarkdownRenderer {
 
 internal object GuideMarkdownPreprocessor {
     private val fenceStart = Regex("^ {0,3}(" + 0x60.toChar() + "{3,}|~{3,})")
+    private val fenceEnd = Regex("^ {0,3}(" + 0x60.toChar() + "{3,}|~{3,})[ \\t]*$")
     private val compactHeading = Regex("""^( {0,3}#{1,6})(\S.*)$""")
     private val unicodeBullet = Regex("""^(\s*)[•●]\s+(.+)$""")
     private val unicodeNumber = Regex("""^(\s*)(\d+)[、)]\s+(.+)$""")
@@ -107,8 +108,12 @@ internal object GuideMarkdownPreprocessor {
 
             if (fenceCharacter != null) {
                 output.append(line).append('\n')
-                val marker = fenceMatch?.groupValues?.getOrNull(1)
-                if (marker != null && marker.firstOrNull() == fenceCharacter && marker.length >= fenceLength) {
+                val closingMarker = fenceEnd.find(line)?.groupValues?.getOrNull(1)
+                if (
+                    closingMarker != null &&
+                    closingMarker.firstOrNull() == fenceCharacter &&
+                    closingMarker.length >= fenceLength
+                ) {
                     fenceCharacter = null
                     fenceLength = 0
                 }
