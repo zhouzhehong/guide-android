@@ -26,7 +26,7 @@ val guideMiSansResourceDirectory = layout.buildDirectory.dir("generated/guide-mi
 val guideMiSansFontFile = guideMiSansResourceDirectory.map { it.file("font/misans_regular.ttf") }
 
 fun guideGitBlobSha1(file: java.io.File): String {
-    val digest = java.security.MessageDigest.getInstance("SHA-1")
+    val digest = MessageDigest.getInstance("SHA-1")
     digest.update("blob ${file.length()}".toByteArray(Charsets.US_ASCII))
     digest.update(byteArrayOf(0))
     file.inputStream().use { input ->
