@@ -100,8 +100,8 @@ class AccessibilityKeepAliveService : Service() {
                 )
                 notificationManager().notify(NOTIFICATION_ID, buildNotification(connected))
             }
-            // Slow fallback only. The service callbacks and the recovery manager's own backoff
-            // handle the normal path without a rapid background polling loop.
+            AccessibilityRecoveryManager.requestCheck(this@AccessibilityKeepAliveService)
+            // Slow fallback only; callbacks drive the normal path.
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -114,6 +114,7 @@ class AccessibilityKeepAliveService : Service() {
         ensureNotificationChannel()
         startAsForeground()
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onCreate pid=" + Process.myPid())
+        AccessibilityRecoveryManager.requestCheck(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -124,6 +125,7 @@ class AccessibilityKeepAliveService : Service() {
         }
 
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onStartCommand")
+        AccessibilityRecoveryManager.requestCheck(this)
         handler.removeCallbacks(monitor)
         handler.post(monitor)
         return START_STICKY

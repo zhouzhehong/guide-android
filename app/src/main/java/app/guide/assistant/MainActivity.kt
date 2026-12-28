@@ -2,6 +2,7 @@ package app.guide.assistant
 
 import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
+import app.guide.assistant.accessibility.AccessibilityRecoveryManager
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermissionStates()
         AccessibilityKeepAliveService.sync(this, accessibilityEnabled.value == true)
+        AccessibilityRecoveryManager.requestCheck(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
