@@ -71,6 +71,21 @@ object ModelDownloadNotifications {
             .build()
     }
 
+
+    fun paused(context: Context, downloaded: Long, total: Long): Notification =
+        Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("模型下载已暂停")
+            .setContentText(
+                if (total > 0L) "已保留 \${formatBytes(downloaded)} / \${formatBytes(total)}，再次点击继续下载"
+                else "再次打开指南后可以继续下载"
+            )
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setAutoCancel(false)
+            .setContentIntent(openAppIntent(context))
+            .build()
+
     fun completed(context: Context): Notification =
         Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
