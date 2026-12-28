@@ -3,13 +3,10 @@ package app.guide.assistant.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -108,9 +105,9 @@ fun ColorOsBackgroundBehaviorDialog(
                     )
                     Text(
                         if (chinese) {
-                            "1. 点「去设置」打开指南的应用信息。\n2. 进入「耗电管理」。\n3. 选择「完全允许后台行为」，然后返回指南。"
+                            "1. 点「去设置」打开指南的应用信息。\n2. 进入「耗电管理」。如果这里没有该入口，可到「设置 → 电池 → 省电设置 → 应用耗电管理」，再找到「指南」。\n3. 选择「完全允许后台行为」，然后返回指南。"
                         } else {
-                            "1. Tap Open settings to view Guide app info.\n2. Open Battery usage / App battery management.\n3. Select Allow background activity without restriction, then return to Guide."
+                            "1. Tap Open settings to view Guide app info.\n2. Open Battery usage / App battery management. If it is not shown there, go to Settings > Battery > Power saving settings > App battery management, then select Guide.\n3. Select Allow background activity without restriction, then return to Guide."
                         },
                         color = muted,
                         fontSize = 12.sp,
