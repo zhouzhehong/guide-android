@@ -227,9 +227,14 @@ private fun GuideRoot(
             accessibilityConnected = false
             return@LaunchedEffect
         }
+        AccessibilityRecoveryManager.requestCheck(activityContext)
         while (true) {
             accessibilityConnected = GuideAccessibilityService.isConnected()
-            recoveryPermissionGranted = AccessibilityRecoveryManager.hasPermission(activityContext)
+            val hasRecoveryGrant = AccessibilityRecoveryManager.hasPermission(activityContext)
+            if (hasRecoveryGrant != recoveryPermissionGranted) {
+                recoveryPermissionGranted = hasRecoveryGrant
+                AccessibilityRecoveryManager.requestCheck(activityContext)
+            }
             delay(3_000L)
         }
     }
