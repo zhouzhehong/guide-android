@@ -117,6 +117,14 @@ class GuideAccessibilityService : AccessibilityService() {
             return (masterEnabled && listedInSecureSettings) || listedByManager
         }
 
+        enum class ConnectionState { NOT_ENABLED, AUTHORIZED_DISCONNECTED, INSTANCE_PRESENT }
+
+        fun connectionState(context: Context): ConnectionState {
+            if (!isEnabled(context)) return ConnectionState.NOT_ENABLED
+            return if (activeService != null) ConnectionState.INSTANCE_PRESENT
+            else ConnectionState.AUTHORIZED_DISCONNECTED
+        }
+
         fun isConnected(): Boolean = activeService != null
 
         fun current(): GuideAccessibilityService? = activeService
