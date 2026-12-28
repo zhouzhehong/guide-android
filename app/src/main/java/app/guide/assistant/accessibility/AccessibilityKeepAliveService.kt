@@ -82,7 +82,10 @@ class AccessibilityKeepAliveService : Service() {
         super.onCreate()
         ensureNotificationChannel()
         startAsForeground()
-        GuideAccessibilityLifecycleLog.record(this, "keepalive:onCreate pid=" + Process.myPid())
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "keepalive:onCreate pid=" + Process.myPid() + " pss_kb=" + android.os.Debug.getPss()
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
