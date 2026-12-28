@@ -336,8 +336,12 @@ class GuideAccessibilityService : AccessibilityService() {
                                         val scale = 2_048f / maxDimension.toFloat()
                                         val targetWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
                                         val targetHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
-                                        Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-                                            .also { scaledBitmap = it }
+                                        Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true).also { reduced ->
+                                            scaledBitmap = reduced
+                                            runCatching { bitmap.eraseColor(android.graphics.Color.TRANSPARENT) }
+                                            bitmap.recycle()
+                                            softwareBitmap = null
+                                        }
                                     } else {
                                         bitmap
                                     }
