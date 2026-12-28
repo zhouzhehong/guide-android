@@ -30,6 +30,7 @@ fun NotificationPermissionSetupScreen(
     notificationGranted: Boolean,
     liveUpdateGranted: Boolean,
     accessibilityConnected: Boolean,
+    accessibilitySystemEnabled: Boolean,
     liveUpdateSettingsAvailable: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
@@ -72,12 +73,18 @@ fun NotificationPermissionSetupScreen(
 
                 PermissionRow(
                     title = if (chinese) "无障碍服务" else "Accessibility service",
-                    detail = if (accessibilityConnected) {
-                        if (chinese) "已启用并已连接" else "Enabled and connected"
-                    } else {
-                        if (chinese) "系统已保存授权，服务正在重新连接；通常不需要重新开启。" else "Android has saved the authorization; the service is reconnecting. You normally do not need to enable it again."
+                    detail = when {
+                        accessibilityConnected -> {
+                            if (chinese) "已启用并已连接" else "Enabled and connected"
+                        }
+                        accessibilitySystemEnabled -> {
+                            if (chinese) "系统授权仍开启，但服务实例暂未连接；通常不需要重新开启。" else "System authorization is still enabled, but the service instance is disconnected. You normally do not need to enable it again."
+                        }
+                        else -> {
+                            if (chinese) "指南记录到你此前已授权，但系统当前未确认开关处于开启状态。请检查系统设置。" else "Guide remembers a previous grant, but Android does not currently confirm that the switch is on. Check system settings."
+                        }
                     },
-                    granted = true,
+                    granted = accessibilitySystemEnabled || accessibilityConnected,
                     ink = ink,
                     muted = muted,
                     line = line
