@@ -1,3 +1,7 @@
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -48,14 +52,17 @@ val prepareGuideMiSansFont = tasks.register("prepareGuideMiSansFont") {
             val temporary = target.resolveSibling(target.name + ".part")
             temporary.delete()
             try {
-                val connection = java.net.URL(guideMiSansFontUrl).openConnection().apply {
-                    connectTimeout = 20_000
-                    readTimeout = 60_000
-                }
-                connection.getInputStream().use { input ->
-                    temporary.outputStream().use { output ->
-                        input.copyTo(output, 64 * 1024)
+                val connection = URL(guideMiSansFontUrl).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 20_000
+                    connection.readTimeout = 60_000
+                    connection.inputStream.use { input ->
+                        temporary.outputStream().use { output ->
+                            input.copyTo(output, 64 * 1024)
+                        }
                     }
+                } finally {
+                    connection.disconnect()
                 }
                 check(guideGitBlobSha1(temporary) == guideMiSansBlobSha) {
                     "MiSans font verification failed; refusing to package an unexpected font asset."
@@ -136,7 +143,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    sourceSets.getByName("main").res.srcDir(guideMiSansResourceDirectory)
+    sourceSets.getByName("main").res.directories.add(
+        guideMiSansResourceDirectory.get().asFile.absolutePath
+    )
 }
 
 tasks.named("preBuild").configure {
