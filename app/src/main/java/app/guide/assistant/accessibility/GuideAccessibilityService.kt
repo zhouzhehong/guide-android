@@ -158,6 +158,15 @@ class GuideAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         activeService = this
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onServiceConnected")
+
+        // The Activity starts the foreground service while visible. Also make a best-effort
+        // start after Android reconnects the accessibility service while the Activity is
+        // absent, so a recovered :a11y process can restore its foreground-service status.
+        // Android 12+ may reject background FGS starts; sync() records that failure and this
+        // callback must never interfere with the system-managed accessibility connection.
+        if (isEnabled(this)) {
+            AccessibilityKeepAliveService.sync(this, enabled = true)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
