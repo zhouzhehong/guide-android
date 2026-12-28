@@ -66,7 +66,7 @@ private object GuideMarkdownRenderer {
         cachedTypeface?.let { return it }
         return synchronized(this) {
             cachedTypeface ?: context.applicationContext.resources
-                .getFont(R.font.misans_regular)
+                .getFont(R.font.pingfangsc_medium)
                 .also { cachedTypeface = it }
         }
     }
