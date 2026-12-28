@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -556,14 +557,14 @@ private fun ToolEventRow(event: ToolExecutionEvent) {
                 Text(statusText, color = statusColor, fontSize = 10.sp)
                 event.durationMs?.let {
                     Spacer(Modifier.width(7.dp))
-                    Text("${it} ms", color = Color(0xFF9A9EA4), fontSize = 10.sp)
+                    Text("${it} ms", color = GuideInk, fontSize = 10.sp)
                 }
             }
             Text(event.purpose, color = GuideInk, fontSize = 11.sp, lineHeight = 16.sp)
             if (event.resultSummary.isNotBlank()) {
                 Text(
                     event.resultSummary,
-                    color = Color(0xFF656A70),
+                    color = GuideInk,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
