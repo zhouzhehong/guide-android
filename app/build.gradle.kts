@@ -1,3 +1,7 @@
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -14,9 +18,74 @@ val guideSigningReady = listOf(
     guideKeyPassword
 ).all { !it.isNullOrBlank() }
 
+
+val guidePingFangMediumBlobSha = "00b9dccca674ca0547f26da8e43165a545a4f554"
+val guidePingFangMediumFontUrl =
+    "https://raw.githubusercontent.com/refinec/PingFangSC/ec0d24064c7573bea6416b00d719d4ba5342a452/ttf/PingFangSC-Medium.ttf"
+val guidePingFangResourceDirectory = layout.buildDirectory.dir("generated/guide-pingfang-res")
+val guidePingFangFontFile = guidePingFangResourceDirectory.map { it.file("font/pingfangsc_medium.ttf") }
+
+fun guideGitBlobSha1(file: java.io.File): String {
+    val digest = MessageDigest.getInstance("SHA-1")
+    digest.update("blob ${file.length()}".toByteArray(Charsets.US_ASCII))
+    digest.update(byteArrayOf(0))
+    file.inputStream().use { input ->
+        val buffer = ByteArray(32 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count > 0) digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
+
+val prepareGuidePingFangFont = tasks.register("prepareGuidePingFangFont") {
+    inputs.property("fontBlobSha", guidePingFangMediumBlobSha)
+    inputs.property("fontUrl", guidePingFangMediumFontUrl)
+    outputs.file(guidePingFangFontFile)
+    doLast {
+        val target = guidePingFangFontFile.get().asFile
+        target.parentFile.mkdirs()
+
+        if (!target.isFile || guideGitBlobSha1(target) != guidePingFangMediumBlobSha) {
+            val temporary = target.resolveSibling(target.name + ".part")
+            temporary.delete()
+            try {
+                val connection = URL(guidePingFangMediumFontUrl).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 20_000
+                    connection.readTimeout = 60_000
+                    connection.inputStream.use { input ->
+                        temporary.outputStream().use { output ->
+                            input.copyTo(output, 64 * 1024)
+                        }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+                check(guideGitBlobSha1(temporary) == guidePingFangMediumBlobSha) {
+                    "PingFang SC Medium font verification failed; refusing to package an unexpected font asset."
+                }
+                check(temporary.renameTo(target)) {
+                    "Could not atomically place the verified PingFang SC Medium font resource."
+                }
+            } catch (error: Exception) {
+                temporary.delete()
+                target.delete()
+                throw error
+            }
+        }
+    }
+}
+
 android {
     namespace = "app.guide.assistant"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "app.guide.assistant"
@@ -74,6 +143,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    sourceSets.getByName("main").res.directories.add(
+        guidePingFangResourceDirectory.get().asFile.absolutePath
+    )
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(prepareGuidePingFangFont)
 }
 
 dependencies {
@@ -82,8 +158,13 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.runtime:runtime")
+    implementation("androidx.compose.runtime:runtime-saveable")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("io.github.kyant0:backdrop:2.0.2")
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-tables:4.6.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
