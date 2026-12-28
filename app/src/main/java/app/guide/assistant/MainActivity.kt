@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshPermissionStates() {
         val systemAccessibilityEnabled = GuideAccessibilityService.isEnabled(this)
         val onboardingPrefs = getSharedPreferences("guide_permission_setup", MODE_PRIVATE)
-        if (systemAccessibilityEnabled || GuideAccessibilityService.isConnected()) {
+        if (systemAccessibilityEnabled) {
             onboardingPrefs.edit().putBoolean("accessibility_authorized_once", true).apply()
         }
         accessibilitySystemEnabled.value = systemAccessibilityEnabled
