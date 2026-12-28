@@ -64,6 +64,30 @@ data class AccessibilityWindowSnapshot(
             .put("nodes", array)
             .toString()
     }
+
+    companion object {
+        fun fromModelJson(value: String): AccessibilityWindowSnapshot? = runCatching {
+            val root = JSONObject(value)
+            val array = root.optJSONArray("nodes") ?: JSONArray()
+            val parsed = ArrayList<AccessibilityNodeSnapshot>(array.length())
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                parsed += AccessibilityNodeSnapshot(
+                    path = item.optString("path"),
+                    text = item.optString("text"),
+                    contentDescription = item.optString("description"),
+                    className = item.optString("class"),
+                    viewId = item.optString("view_id"),
+                    clickable = item.optBoolean("clickable"),
+                    editable = item.optBoolean("editable"),
+                    scrollable = item.optBoolean("scrollable"),
+                    enabled = item.optBoolean("enabled"),
+                    bounds = item.optString("bounds")
+                )
+            }
+            AccessibilityWindowSnapshot(root.optString("package"), parsed)
+        }.getOrNull()
+    }
 }
 
 /**
