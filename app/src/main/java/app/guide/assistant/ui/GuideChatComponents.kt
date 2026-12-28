@@ -106,7 +106,9 @@ internal fun GuideTopBar(
                 onClick = { menuExpanded = true },
                 modifier = Modifier.size(38.dp),
                 shape = CircleShape,
-                color = GuideSoft
+                color = GuideWhite,
+                border = BorderStroke(1.dp, GuideLine),
+                shadowElevation = 1.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Menu, contentDescription = "菜单", tint = GuideInk, modifier = Modifier.size(19.dp))
@@ -152,7 +154,9 @@ internal fun GuideTopBar(
         Surface(
             onClick = onMenuModel,
             shape = RoundedCornerShape(22.dp),
-            color = GuideSoft
+            color = GuideWhite,
+            border = BorderStroke(1.dp, GuideLine),
+            shadowElevation = 1.dp
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
@@ -167,7 +171,7 @@ internal fun GuideTopBar(
                 )
                 Text(
                     modelLabel,
-                    color = GuideInk,
+                    color = GuideMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
@@ -296,7 +300,9 @@ internal fun GuideComposer(
                         onClick = onMore,
                         modifier = Modifier.size(32.dp),
                         shape = CircleShape,
-                        color = GuideSoft
+                        color = GuideWhite,
+                        border = BorderStroke(1.dp, GuideLine),
+                        shadowElevation = 1.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.Add, contentDescription = "更多", tint = GuideInk, modifier = Modifier.size(19.dp))
@@ -306,7 +312,9 @@ internal fun GuideComposer(
                     Surface(
                         onClick = onModel,
                         shape = RoundedCornerShape(15.dp),
-                        color = GuideSoft
+                        color = GuideWhite,
+                        border = BorderStroke(1.dp, GuideLine),
+                        shadowElevation = 1.dp
                     ) {
                         Text(
                             "本地模型",
@@ -350,7 +358,7 @@ internal fun GuideComposer(
             Modifier
                 .fillMaxWidth()
                 .padding(top = 7.dp, start = 5.dp),
-            color = Color(0xFF9A9EA4),
+            color = GuideInk,
             fontSize = 10.sp
         )
     }
@@ -466,7 +474,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
                 if (message.toolEvents.isEmpty()) {
                     Text(
                         if (isRunning) "目前还没有发生工具调用。" else "本轮没有调用 Android 工具。",
-                        color = Color(0xFF8B9096),
+                        color = GuideInk,
                         fontSize = 12.sp
                     )
                 } else {
@@ -477,7 +485,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     "这里只展示处理摘要和实际发生的工具调用。",
-                    color = Color(0xFF9A9EA4),
+                    color = GuideInk,
                     fontSize = 10.sp
                 )
             }
@@ -624,7 +632,8 @@ private fun SettingsRow(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(17.dp),
         color = GuideWhite,
-        border = BorderStroke(1.dp, GuideLine)
+        border = BorderStroke(1.dp, GuideLine),
+        shadowElevation = 1.dp
     ) {
         Row(
             Modifier.padding(horizontal = 15.dp, vertical = 15.dp),
