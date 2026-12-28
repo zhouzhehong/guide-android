@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,6 +51,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
@@ -87,6 +90,7 @@ import java.io.File
 private val GuideBackground = Color(0xFFFFFFFF)
 private val GuideForeground = Color(0xFF202124)
 private val GuideSecondary = Color(0xFF73777D)
+private val GuideFontFamily = FontFamily(Font(R.font.misans_regular))
 
 class MainActivity : ComponentActivity() {
     private lateinit var accessibilityBridgeClient: GuideAccessibilityBridgeClient
@@ -220,6 +224,7 @@ private fun GuideTheme(content: @Composable () -> Unit) {
             onSurface = GuideForeground,
             secondary = GuideSecondary
         ),
+        typography = Typography(defaultFontFamily = GuideFontFamily),
         content = content
     )
 }

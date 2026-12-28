@@ -659,7 +659,7 @@ internal fun GuideSettingsScreen(
         SettingsRow("诊断与日志", "查看并导出运行诊断信息", onDiagnostics)
         Spacer(Modifier.weight(1f))
         Text(
-            "Guide · 本地优先的手机助手",
+            "中文字体：MiSans · 应用内置",
             color = Color(0xFF9A9EA4),
             fontSize = 11.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally)

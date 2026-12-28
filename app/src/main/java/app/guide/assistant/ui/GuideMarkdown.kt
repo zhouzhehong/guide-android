@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import app.guide.assistant.R
 import io.noties.markwon.Markwon
 import io.noties.markwon.ext.tables.TablePlugin
 
@@ -33,7 +34,7 @@ internal fun GuideMarkdown(
                 TextView(viewContext).apply {
                     setTextColor(Color(0xFF202124).toArgb())
                     textSize = 15.5f
-                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                    typeface = GuideMarkdownRenderer.getTypeface(context)
                     includeFontPadding = false
                     setLineSpacing(4f * resources.displayMetrics.density, 1.18f)
                     movementMethod = LinkMovementMethod.getInstance()
@@ -60,6 +61,17 @@ internal fun GuideMarkdown(
 private object GuideMarkdownRenderer {
     @Volatile
     private var cached: Markwon? = null
+    @Volatile
+    private var cachedTypeface: Typeface? = null
+
+    fun getTypeface(context: Context): Typeface {
+        cachedTypeface?.let { return it }
+        return synchronized(this) {
+            cachedTypeface ?: context.applicationContext.resources
+                .getFont(R.font.misans_regular)
+                .also { cachedTypeface = it }
+        }
+    }
 
     fun get(context: Context): Markwon {
         cached?.let { return it }

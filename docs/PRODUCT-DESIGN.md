@@ -36,7 +36,7 @@ Use one consistent Chinese sans-serif family with a calm, readable rhythm and Ap
 
 - Start with ARM64 for the initial OPPO Find X6 Pro validation target.
 - Enable R8 and resource shrinking for release builds.
-- Prefer one licensed app-bundled Chinese sans-serif font when its measured APK cost is acceptable; keep system fallback for missing glyphs. Never package Apple's proprietary PingFang files without authorization, and avoid multiple font weights or duplicate font assets.
+- Bundle only MiSans Regular for Chinese and Latin UI text, reuse the same font in Compose and Markwon, and keep platform fallback for missing glyphs. The app identifies MiSans in Settings and the third-party notices. Never package Apple's proprietary PingFang files without authorization.
 - Keep optional capabilities modular. Do not download and execute arbitrary native libraries as a shortcut; native runtime delivery must follow Android packaging rules.
 - Measure compressed APK, installed application footprint, native runtime footprint and model data separately.
 
