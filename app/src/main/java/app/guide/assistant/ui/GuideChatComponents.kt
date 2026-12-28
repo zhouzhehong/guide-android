@@ -40,12 +40,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import app.guide.assistant.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -191,7 +195,7 @@ internal fun GuideTopBar(
             color = GuideSoft
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Mic, contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_mic_24), contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -329,7 +333,7 @@ internal fun GuideComposer(
                         color = GuideSoft
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Mic, contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(17.dp))
+                            Icon(painterResource(R.drawable.ic_mic_24), contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(17.dp))
                         }
                     }
                     Spacer(Modifier.width(8.dp))
@@ -417,14 +421,12 @@ private fun ThinkingProcess(message: ConversationMessage) {
                     strokeWidth = 1.6.dp
                 )
             } else {
-                Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (isFailed) "!" else "✳",
-                        color = if (isFailed) Color(0xFFB45309) else GuideMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                Icon(
+                    imageVector = if (isFailed) Icons.Filled.Warning else Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = if (isFailed) Color(0xFFB45309) else GuideMuted,
+                    modifier = Modifier.size(14.dp)
+                )
             }
             Spacer(Modifier.width(8.dp))
             Text(label, color = GuideMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -440,7 +442,12 @@ private fun ThinkingProcess(message: ConversationMessage) {
                 Text("查看处理过程", color = Color(0xFF969BA1), fontSize = 11.sp)
             }
             Spacer(Modifier.width(5.dp))
-            Text(if (expanded) "⌃" else "⌄", color = Color(0xFF969BA1), fontSize = 15.sp)
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "收起处理过程" else "展开处理过程",
+                tint = Color(0xFF969BA1),
+                modifier = Modifier.size(18.dp)
+            )
         }
 
         AnimatedVisibility(
