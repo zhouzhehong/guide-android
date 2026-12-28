@@ -126,6 +126,7 @@ class GuideAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         activeService = this
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onServiceConnected")
+        AccessibilityRecoveryManager.requestCheck(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -138,6 +139,8 @@ class GuideAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onUnbind")
+        if (activeService === this) activeService = null
+        AccessibilityRecoveryManager.requestCheck(this)
         return super.onUnbind(intent)
     }
 
@@ -149,6 +152,7 @@ class GuideAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onDestroy")
         if (activeService === this) activeService = null
+        AccessibilityRecoveryManager.requestCheck(this)
         super.onDestroy()
     }
 
