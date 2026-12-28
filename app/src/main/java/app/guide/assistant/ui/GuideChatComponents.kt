@@ -588,11 +588,11 @@ internal fun GuideBottomNavigation(
         modifier = modifier.width(220.dp).height(72.dp)
     ) {
         LiquidBottomTab(selected = selectedTab == 0, onClick = { onSelectTab(0) }) {
-            Icon(Icons.Filled.Home, contentDescription = "主页", tint = GuideInk, modifier = Modifier.size(19.dp))
+            Icon(Icons.Filled.Home, contentDescription = null, tint = GuideInk, modifier = Modifier.size(19.dp))
             Text("主页", color = GuideMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
         }
         LiquidBottomTab(selected = selectedTab == 1, onClick = { onSelectTab(1) }) {
-            Icon(Icons.Filled.Settings, contentDescription = "设置", tint = GuideInk, modifier = Modifier.size(19.dp))
+            Icon(Icons.Filled.Settings, contentDescription = null, tint = GuideInk, modifier = Modifier.size(19.dp))
             Text("设置", color = GuideMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
         }
     }

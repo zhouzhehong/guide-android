@@ -35,13 +35,13 @@ internal fun RowScope.LiquidBottomTab(
     Column(
         modifier
             .clip(Capsule())
-            .semantics { this.selected = selected }
             .clickable(
                 interactionSource = null,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick
             )
+            .semantics { this.selected = selected }
             .fillMaxHeight()
             .weight(1f)
             .graphicsLayer {
