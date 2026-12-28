@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.accessibilityservice.GestureDescription
@@ -124,15 +125,29 @@ class GuideAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeService = this
+        GuideAccessibilityLifecycleLog.record(this, "accessibility:onServiceConnected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Do not collect event text. Read the active node tree only when explicitly requested.
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        GuideAccessibilityLifecycleLog.record(this, "accessibility:onInterrupt")
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        GuideAccessibilityLifecycleLog.record(this, "accessibility:onUnbind")
+        return super.onUnbind(intent)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        GuideAccessibilityLifecycleLog.record(this, "accessibility:onTaskRemoved")
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
+        GuideAccessibilityLifecycleLog.record(this, "accessibility:onDestroy")
         if (activeService === this) activeService = null
         super.onDestroy()
     }
