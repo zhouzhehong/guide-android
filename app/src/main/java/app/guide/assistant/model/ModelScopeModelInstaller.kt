@@ -2,6 +2,9 @@ package app.guide.assistant.model
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -49,8 +52,26 @@ class ModelScopeModelInstaller(context: Context) {
             onProgress(0L, totalBytes)
 
             selected.forEach { remoteFile ->
-                downloadOne(remoteFile) { current ->
-                    onProgress(completedBytes + current, totalBytes)
+                var attempt = 0
+                while (true) {
+                    try {
+                        downloadOne(remoteFile) { current ->
+                            onProgress(completedBytes + current, totalBytes)
+                        }
+                        break
+                    } catch (failure: IOException) {
+                        val message = failure.message.orEmpty()
+                        val permanentHttpError = Regex("HTTP (400|401|403|404|410)")
+                            .containsMatchIn(message)
+                        if (permanentHttpError || attempt >= 3) {
+                            throw IOException(
+                                "Could not download ${remoteFile.path} after ${attempt + 1} attempt(s): ${message}",
+                                failure
+                            )
+                        }
+                        delay(1_000L shl attempt)
+                        attempt += 1
+                    }
                 }
                 completedBytes += remoteFile.size
                 onProgress(completedBytes, totalBytes)
@@ -127,7 +148,8 @@ class ModelScopeModelInstaller(context: Context) {
         }
     }
 
-    private fun downloadOne(remote: RemoteFile, onFileProgress: (Long) -> Unit) {
+    private suspend fun downloadOne(remote: RemoteFile, onFileProgress: (Long) -> Unit) {
+        currentCoroutineContext().ensureActive()
         val target = File(modelRoot, remote.path)
         val partial = File(modelRoot, remote.path + ".part")
 
@@ -171,6 +193,7 @@ class ModelScopeModelInstaller(context: Context) {
                     val buffer = ByteArray(1024 * 1024)
                     var currentFileBytes = initialOffset
                     while (true) {
+                        currentCoroutineContext().ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count == 0) continue
