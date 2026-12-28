@@ -1,6 +1,7 @@
 package app.guide.assistant
 
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.system.GuideActionDispatcher
@@ -63,6 +64,8 @@ private val Accent = Color(0xFFE9783D)
 private val UserSurface = Color(0xFFF0EFEA)
 
 class MainActivity : ComponentActivity() {
+    private lateinit var accessibilityBridgeClient: GuideAccessibilityBridgeClient
+
     // Keep the current Android setting separate from the one-time onboarding state.
     // Some OEM builds can temporarily fail to report an already-granted service after
     // the app process is recreated; that must not replay first-run authorization onboarding.
@@ -77,8 +80,7 @@ class MainActivity : ComponentActivity() {
         if (systemAccessibilityEnabled || GuideAccessibilityService.isConnected()) {
             onboardingPrefs.edit().putBoolean("accessibility_authorized_once", true).apply()
         }
-        accessibilitySystemEnabled.value =
-            systemAccessibilityEnabled || GuideAccessibilityService.isConnected()
+        accessibilitySystemEnabled.value = systemAccessibilityEnabled
         accessibilitySetupComplete.value = accessibilitySystemEnabled.value ||
             onboardingPrefs.getBoolean("accessibility_authorized_once", false)
 
@@ -96,10 +98,18 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermissionStates()
         AccessibilityKeepAliveService.sync(this, accessibilitySystemEnabled.value)
+        accessibilityBridgeClient.bind()
+    }
+
+    override fun onDestroy() {
+        if (::accessibilityBridgeClient.isInitialized) accessibilityBridgeClient.close()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        accessibilityBridgeClient = GuideAccessibilityBridgeClient(this)
+        accessibilityBridgeClient.bind()
         refreshPermissionStates()
         setContent {
             GuideTheme {
@@ -116,6 +126,7 @@ class MainActivity : ComponentActivity() {
                     else -> GuideRoot(
                         accessibilitySetupComplete = accessibilitySetupComplete.value == true,
                         accessibilitySystemEnabled = accessibilitySystemEnabled.value,
+                        accessibilityBridgeClient = accessibilityBridgeClient,
                         notificationGranted = notificationGranted.value,
                         liveUpdateGranted = liveUpdateGranted.value,
                         onRefreshPermissionStates = ::refreshPermissionStates,
@@ -189,6 +200,7 @@ private fun GuideTheme(content: @Composable () -> Unit) {
 private fun GuideRoot(
     accessibilitySetupComplete: Boolean,
     accessibilitySystemEnabled: Boolean,
+    accessibilityBridgeClient: GuideAccessibilityBridgeClient,
     notificationGranted: Boolean,
     liveUpdateGranted: Boolean,
     onRefreshPermissionStates: () -> Unit,
@@ -212,16 +224,16 @@ private fun GuideRoot(
     var liveUpdateSettingsAttempted by rememberSaveable {
         mutableStateOf(onboardingPrefs.getBoolean("live_update_settings_attempted", false))
     }
-    var accessibilityConnected by remember {
-        mutableStateOf(GuideAccessibilityService.isConnected())
-    }
+    var accessibilityConnected by remember { mutableStateOf(false) }
     var accessibilityCheckRequest by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(1L) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
-    val actionDispatcher = remember(activityContext) { GuideActionDispatcher(activityContext) }
+    val actionDispatcher = remember(activityContext, accessibilityBridgeClient) {
+        GuideActionDispatcher(activityContext, accessibilityBridgeClient)
+    }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
     var generating by remember { mutableStateOf(false) }
     val thinkingLabel = stringResource(R.string.thinking_label)
@@ -240,7 +252,7 @@ private fun GuideRoot(
             return@LaunchedEffect
         }
         while (true) {
-            accessibilityConnected = GuideAccessibilityService.isConnected()
+            accessibilityConnected = accessibilityBridgeClient.isServiceConnected()
             delay(2_000L)
         }
     }
