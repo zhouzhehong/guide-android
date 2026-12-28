@@ -15,32 +15,45 @@ val guideSigningReady = listOf(
 ).all { !it.isNullOrBlank() }
 
 
+val guideMiSansBlobSha = "9cbfff50be680a0baaf8b08a66f0da132c57df42"
 val guideMiSansResourceDirectory = layout.buildDirectory.dir("generated/guide-mi-sans-res")
 val guideMiSansFontFile = guideMiSansResourceDirectory.map { it.file("font/misans_regular.ttf") }
 val prepareGuideMiSansFont = tasks.register("prepareGuideMiSansFont") {
+    inputs.property("fontBlobSha", guideMiSansBlobSha)
     outputs.file(guideMiSansFontFile)
     doLast {
         val target = guideMiSansFontFile.get().asFile
         if (!target.isFile) {
             target.parentFile.mkdirs()
-            val source = java.net.URL(
-                "https://raw.githubusercontent.com/imxieke/fonts/f15ef0a887ba821085b0f69800fe280b5735e25a/fonts/MiSans-Regular.ttf"
-            ).openConnection().apply {
-                connectTimeout = 20_000
-                readTimeout = 60_000
-            }
-            source.getInputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            try {
+                val connection = java.net.URL(
+                    "https://raw.githubusercontent.com/imxieke/fonts/f15ef0a887ba821085b0f69800fe280b5735e25a/fonts/MiSans-Regular.ttf"
+                ).openConnection().apply {
+                    connectTimeout = 20_000
+                    readTimeout = 60_000
+                }
+                connection.getInputStream().use { input ->
+                    target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                }
+            } catch (error: Exception) {
+                target.delete()
+                throw error
             }
         }
-        val bytes = target.readBytes()
-        val header = "blob ${bytes.size}\\u0000".toByteArray(Charsets.US_ASCII)
-        val digest = java.security.MessageDigest.getInstance("SHA-1").apply {
-            update(header)
-            update(bytes)
-        }.digest()
-        val actual = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        check(actual == "9cbfff50be680a0baaf8b08a66f0da132c57df42") {
+
+        val digest = java.security.MessageDigest.getInstance("SHA-1")
+        val header = "blob ${target.length()}\u0000".toByteArray(Charsets.US_ASCII)
+        digest.update(header)
+        target.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        check(actual == guideMiSansBlobSha) {
             "MiSans font verification failed; refusing to package an unexpected font asset."
         }
     }
