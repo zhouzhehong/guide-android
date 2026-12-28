@@ -25,3 +25,10 @@ components from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiq
 branch `kmp`. The upstream project is licensed under Apache License 2.0.
 The corresponding license is included at
 `third_party/licenses/ANDROID_LIQUID_GLASS_LICENSE.txt`.
+
+
+## Kyant Shapes
+
+Guide uses `io.github.kyant0:shapes:1.2.1` for the capsule geometry in the
+Liquid Glass navigation component. The Apache License 2.0 text is included at
+`third_party/licenses/SHAPES_LICENSE.txt`.

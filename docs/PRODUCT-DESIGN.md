@@ -11,7 +11,7 @@ The home screen follows the supplied ChatGPT mobile reference for its top toolba
 - Follow the documented Living Flow principles rather than reproducing proprietary system artwork: subtle translucent depth, continuity between states, and visible but restrained elastic touch feedback.
 - Primary button and toolbar interactions use a short vertical compression, slight horizontal deformation and damped spring return. A very low-contrast touch-origin highlight communicates contact without washing out text or icons.
 - The liquid navigation uses pointer-following drag, a movable glass lens, a traveling highlight and spring settling. Keep all feedback limited to interactive surfaces; do not add full-screen blur or persistent decorative glow.
-- Reference: [ColorOS 17 official Living Flow Design overview](https://www.coloros.com/version/coloros17/).
+- Reference: [ColorOS 17 official Living Flow Design overview](https://www.oppo.com/en/newsroom/stories/oppo-color-os-17-smooth/).
 
 ## System bars and safe areas
 

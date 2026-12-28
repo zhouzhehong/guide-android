@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -57,7 +55,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -304,7 +301,7 @@ internal fun GuideComposer(
                     decorationBox = { innerTextField ->
                         Box {
                             if (value.isEmpty()) {
-                                Text("发送消息给指南……", color = Color(0xFF9A9EA4), fontSize = 15.sp)
+                                Text("发送消息给指南……", color = GuideInk, fontSize = 15.sp)
                             }
                             innerTextField()
                         }
@@ -424,13 +421,20 @@ private fun ThinkingProcess(message: ConversationMessage) {
     }
 
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { expanded = !expanded }
-                .padding(vertical = 6.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+        GuideFluidSurface(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = Color.Transparent,
+            border = null,
+            shadowElevation = 0.dp
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             if (isRunning) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(14.dp),
@@ -465,6 +469,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
                 tint = Color(0xFF969BA1),
                 modifier = Modifier.size(18.dp)
             )
+        }
         }
 
         AnimatedVisibility(
@@ -745,8 +750,18 @@ internal fun GuideInfoDialog(
         title = { Text(title, color = GuideInk, fontWeight = FontWeight.SemiBold) },
         text = { Text(body, color = GuideInk, lineHeight = 22.sp) },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("知道了", color = GuideMuted)
+            GuideFluidSurface(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                color = GuideWhite,
+                border = BorderStroke(1.dp, GuideLine),
+                shadowElevation = 1.dp
+            ) {
+                Text(
+                    "知道了",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    color = GuideMuted
+                )
             }
         },
         containerColor = GuideWhite,
