@@ -98,9 +98,12 @@ class AccessibilityKeepAliveService : Service() {
                     this@AccessibilityKeepAliveService,
                     if (connected) "keepalive:accessibility_connected" else "keepalive:accessibility_disconnected"
                 )
+                notificationManager().notify(NOTIFICATION_ID, buildNotification(connected))
             }
-            notificationManager().notify(NOTIFICATION_ID, buildNotification(connected))
-            handler.postDelayed(this, 10_000L)
+            AccessibilityRecoveryManager.requestCheck(this@AccessibilityKeepAliveService)
+            // Slow fallback only. The service callbacks and the recovery manager's own backoff
+            // handle the normal path without a rapid background polling loop.
+            handler.postDelayed(this, 60_000L)
         }
     }
 
