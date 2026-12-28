@@ -254,25 +254,30 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
     private suspend fun readPipe(
         descriptor: ParcelFileDescriptor,
         maxBytes: Int
-    ): ByteArray? = withContext(Dispatchers.IO) {
-        try {
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-                val output = ByteArrayOutputStream(16 * 1024)
-                val buffer = ByteArray(8 * 1024)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > maxBytes) throw IOException("Accessibility payload exceeds its size limit.")
-                    output.write(buffer, 0, count)
+    ): ByteArray? = withTimeoutOrNull(15_000L) {
+        withContext(Dispatchers.IO) {
+            try {
+                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                    val output = ByteArrayOutputStream(16 * 1024)
+                    val buffer = ByteArray(8 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > maxBytes) throw IOException("Accessibility payload exceeds its size limit.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
                 }
-                output.toByteArray()
+            } catch (_: Exception) {
+                runCatching { descriptor.close() }
+                null
             }
-        } catch (_: Exception) {
-            runCatching { descriptor.close() }
-            null
         }
+    } ?: run {
+        runCatching { descriptor.close() }
+        null
     }
 
     private fun failPendingRequests() {
