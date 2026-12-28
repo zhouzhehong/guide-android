@@ -65,6 +65,12 @@ internal fun AccessibilityRecoveryGrantDialog(
                     fontSize = 12.sp,
                     lineHeight = 19.sp
                 )
+                Text(
+                    "撤销方式：adb shell pm revoke app.guide.assistant android.permission.WRITE_SECURE_SETTINGS",
+                    color = muted,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp
+                )
             }
         },
         confirmButton = {
