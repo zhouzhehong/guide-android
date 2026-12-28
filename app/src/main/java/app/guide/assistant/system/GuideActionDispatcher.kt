@@ -8,13 +8,17 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import app.guide.assistant.accessibility.AccessibilityWindowSnapshot
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.model.MnnLocalEngine
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** A limited bridge from model-planned actions to Android APIs. */
-class GuideActionDispatcher(context: Context) {
+class GuideActionDispatcher(
+    context: Context,
+    private val accessibilityBridgeClient: GuideAccessibilityBridgeClient
+) {
     private val appContext = context.applicationContext
     private val packageManager = appContext.packageManager
 
@@ -128,29 +132,30 @@ class GuideActionDispatcher(context: Context) {
         if (task.isBlank()) return "没有提供应用内操作目标。"
         delay(900)
 
-        var service = GuideAccessibilityService.current()
-        // Android owns AccessibilityService binding. These bounded checks only observe a
-        // possible system rebind; they never start, stop, or toggle the accessibility service.
+        // The AccessibilityService now lives in :a11y. All service calls must cross the
+        // Messenger bridge; the main process must never read its process-local singleton.
+        var serviceConnected = accessibilityBridgeClient.isServiceConnected()
         val retryDelaysMs = longArrayOf(250L, 500L, 1_000L, 2_000L, 3_000L)
         for ((attempt, waitMs) in retryDelaysMs.withIndex()) {
-            if (service != null) break
+            if (serviceConnected) break
             delay(waitMs)
-            service = GuideAccessibilityService.current()
+            serviceConnected = accessibilityBridgeClient.isServiceConnected()
             GuideAccessibilityLifecycleLog.record(
                 appContext,
-                "dispatcher:accessibility_recheck attempt=" + (attempt + 1) +
-                    " instance_present=" + (service != null)
+                "dispatcher:bridge_recheck attempt=" + (attempt + 1) +
+                    " service_connected=" + serviceConnected
             )
         }
-        if (service == null) {
+        if (!serviceConnected) {
             return if (GuideAccessibilityService.isEnabled(appContext)) {
-                "Android 系统仍记录着无障碍授权，但服务尚未重新连接。无需重复开启授权；请稍候后重试，或检查系统是否限制了指南的后台运行。"
+                "Android 系统仍记录着无障碍授权，但独立服务进程尚未连接。无需重复开启授权；请检查系统无障碍服务状态后重试。"
             } else {
                 "无障碍服务当前已在系统设置中关闭。请重新启用指南手机操作服务后再试。"
             }
         }
 
-        var snapshot: AccessibilityWindowSnapshot? = service?.readActiveWindowSnapshot()
+        var snapshot = accessibilityBridgeClient.readActiveWindowSnapshot()
+            ?.let(AccessibilityWindowSnapshot::fromModelJson)
         if (isConsequentialTask(task)) {
             return "这项请求涉及发送、付款、购买、删除或账号安全操作。指南不会自动提交这类操作，请你在目标应用中亲自确认。"
         }
@@ -158,7 +163,7 @@ class GuideActionDispatcher(context: Context) {
         var visualFallback = snapshot == null || snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
         var visualDescription: String? = null
         if (visualFallback) {
-            visualDescription = service?.withEphemeralScreenshot { png ->
+            visualDescription = accessibilityBridgeClient.withEphemeralScreenshot { png ->
                 engine.understandScreenshot(task, png)
             }
             if (visualDescription.isNullOrBlank()) {
@@ -192,23 +197,25 @@ class GuideActionDispatcher(context: Context) {
 
             val step = next.actions.first()
             val succeeded = when (step.optString("type")) {
-                "click_node" -> service?.performNodeAction(step.optString("path"), "click") == true
-                "long_click_node" -> service?.performNodeAction(step.optString("path"), "long_click") == true
-                "scroll_forward" -> service?.performNodeAction(step.optString("path"), "scroll_forward") == true
-                "scroll_backward" -> service?.performNodeAction(step.optString("path"), "scroll_backward") == true
-                "set_text" -> service?.performNodeAction(step.optString("path"), "set_text", step.optString("text")) == true
-                "global_back" -> service?.performGlobalBack() == true
-                "tap_at" -> service?.performTap(
+                "click_node" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "click")
+                "long_click_node" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "long_click")
+                "scroll_forward" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "scroll_forward")
+                "scroll_backward" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "scroll_backward")
+                "set_text" -> accessibilityBridgeClient.performNodeAction(
+                    step.optString("path"), "set_text", step.optString("text")
+                )
+                "global_back" -> accessibilityBridgeClient.performGlobalBack()
+                "tap_at" -> accessibilityBridgeClient.performTap(
                     step.optDouble("x", -1.0).toFloat(),
                     step.optDouble("y", -1.0).toFloat()
-                ) == true
-                "swipe" -> service?.performSwipe(
+                )
+                "swipe" -> accessibilityBridgeClient.performSwipe(
                     step.optDouble("start_x", -1.0).toFloat(),
                     step.optDouble("start_y", -1.0).toFloat(),
                     step.optDouble("end_x", -1.0).toFloat(),
                     step.optDouble("end_y", -1.0).toFloat(),
                     step.optLong("duration_ms", 400L)
-                ) == true
+                )
                 else -> false
             }
             if (!succeeded) {
@@ -217,12 +224,12 @@ class GuideActionDispatcher(context: Context) {
             if (next.done) return next.message.ifBlank { "已完成请求的界面操作。" }
 
             delay(650)
-            service = GuideAccessibilityService.current()
-            snapshot = service?.readActiveWindowSnapshot()
+            snapshot = accessibilityBridgeClient.readActiveWindowSnapshot()
+                ?.let(AccessibilityWindowSnapshot::fromModelJson)
                 ?: return "操作后无法重新读取当前窗口，已停止。"
-            visualFallback = snapshot == null || snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+            visualFallback = snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
             if (visualFallback) {
-                visualDescription = service?.withEphemeralScreenshot { png ->
+                visualDescription = accessibilityBridgeClient.withEphemeralScreenshot { png ->
                     engine.understandScreenshot(task, png)
                 }
                 if (visualDescription.isNullOrBlank()) {
