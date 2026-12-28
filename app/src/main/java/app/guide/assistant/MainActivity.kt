@@ -5,6 +5,7 @@ import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
+import app.guide.assistant.ui.ColorOsBackgroundBehaviorDialog
 import app.guide.assistant.security.DeviceGateScreen
 import app.guide.assistant.security.DevicePreflight
 import app.guide.assistant.security.PreflightLoadingScreen
@@ -15,6 +16,7 @@ import app.guide.assistant.model.MnnLocalEngine
 import android.os.Bundle
 import android.content.Intent
 import android.provider.Settings
+import android.net.Uri
 import android.Manifest
 import android.app.NotificationManager
 import android.content.pm.PackageManager
@@ -146,6 +148,21 @@ private fun onOpenLiveUpdateSettings(context: android.content.Context) {
     }
 }
 
+
+private fun isOppoDevice(): Boolean =
+    Build.MANUFACTURER.equals("oppo", ignoreCase = true) ||
+        Build.BRAND.equals("oppo", ignoreCase = true)
+
+private fun openGuideAppDetails(context: android.content.Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null)
+    )
+    runCatching { context.startActivity(intent) }.onFailure {
+        runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+}
+
 private data class ChatMessage(val id: Long, val fromUser: Boolean, val text: String)
 
 @Composable
@@ -178,6 +195,20 @@ private fun GuideRoot(
     var showPermissionSetup by rememberSaveable { mutableStateOf(false) }
     val onboardingPrefs = remember {
         activityContext.getSharedPreferences("guide_permission_setup", android.content.Context.MODE_PRIVATE)
+    }
+    val backgroundBehaviorPrefs = remember {
+        activityContext.getSharedPreferences("guide_background_behavior", android.content.Context.MODE_PRIVATE)
+    }
+    val isOppoDevice = remember {
+        Build.MANUFACTURER.equals("oppo", ignoreCase = true) ||
+            Build.BRAND.equals("oppo", ignoreCase = true)
+    }
+    // Re-prompt on each fresh app launch until the user confirms the ColorOS setting.
+    var showColorOsBackgroundPrompt by remember {
+        mutableStateOf(
+            isOppoDevice &&
+                !backgroundBehaviorPrefs.getBoolean("user_confirmed_unrestricted_background", false)
+        )
     }
     var permissionSetupDismissed by rememberSaveable {
         mutableStateOf(onboardingPrefs.getBoolean("permission_setup_dismissed", false))
@@ -414,6 +445,24 @@ private fun GuideRoot(
             onModelDeleting = {
                 engineState.value?.close()
                 engineState.value = null
+            }
+        )
+    }
+
+    if (showColorOsBackgroundPrompt) {
+        ColorOsBackgroundBehaviorDialog(
+            onOpenSettings = {
+                openGuideAppDetails(activityContext)
+            },
+            onConfigured = {
+                backgroundBehaviorPrefs.edit()
+                    .putBoolean("user_confirmed_unrestricted_background", true)
+                    .apply()
+                showColorOsBackgroundPrompt = false
+            },
+            onLater = {
+                // Dismiss only for this app session; show again on the next fresh launch.
+                showColorOsBackgroundPrompt = false
             }
         )
     }
