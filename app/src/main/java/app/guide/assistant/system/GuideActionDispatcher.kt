@@ -160,7 +160,9 @@ class GuideActionDispatcher(
             return "这项请求涉及发送、付款、购买、删除或账号安全操作。指南不会自动提交这类操作，请你在目标应用中亲自确认。"
         }
 
-        var visualFallback = snapshot == null || snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+        var visualFallback = snapshot?.let {
+            it.nodes.isEmpty() || it.readableTextCount == 0
+        } ?: true
         var visualDescription: String? = null
         if (visualFallback) {
             visualDescription = accessibilityBridgeClient.withEphemeralScreenshot { png ->
