@@ -138,6 +138,7 @@ class GuideAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onUnbind")
+        if (activeService === this) activeService = null
         return super.onUnbind(intent)
     }
 

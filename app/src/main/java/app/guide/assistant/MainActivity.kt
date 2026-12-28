@@ -218,10 +218,9 @@ private fun GuideRoot(
         }
         while (true) {
             accessibilityConnected = GuideAccessibilityService.isConnected()
-            delay(1_500L)
+            delay(2_000L)
         }
     }
-
     LaunchedEffect(accessibilityEnabled, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
         if (notificationGranted && liveUpdateGranted) {
             permissionSetupDismissed = true
@@ -370,7 +369,7 @@ private fun GuideRoot(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "无障碍授权仍保留，但系统服务暂未连接。指南会保持后台服务并持续检查连接状态。",
+                        "无障碍授权仍保留，但系统服务暂未连接。Android 会管理服务重新绑定；如果长时间未恢复，请检查系统无障碍设置。",
                         color = Muted,
                         fontSize = 11.sp,
                         modifier = Modifier.weight(1f)
