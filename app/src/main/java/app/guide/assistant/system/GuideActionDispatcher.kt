@@ -224,10 +224,11 @@ class GuideActionDispatcher(
             if (next.done) return next.message.ifBlank { "已完成请求的界面操作。" }
 
             delay(650)
-            snapshot = accessibilityBridgeClient.readActiveWindowSnapshot()
+            val nextSnapshot = accessibilityBridgeClient.readActiveWindowSnapshot()
                 ?.let(AccessibilityWindowSnapshot::fromModelJson)
                 ?: return "操作后无法重新读取当前窗口，已停止。"
-            visualFallback = snapshot.nodes.isEmpty() || snapshot.readableTextCount == 0
+            snapshot = nextSnapshot
+            visualFallback = nextSnapshot.nodes.isEmpty() || nextSnapshot.readableTextCount == 0
             if (visualFallback) {
                 visualDescription = accessibilityBridgeClient.withEphemeralScreenshot { png ->
                     engine.understandScreenshot(task, png)
