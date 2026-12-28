@@ -27,20 +27,55 @@ class AccessibilityKeepAliveService : Service() {
         private const val CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
 
+        private val startLock = Any()
+
+        @Volatile
+        private var startRequested = false
+
+        /**
+         * Idempotent process-level start. Returning to MainActivity must not issue another
+         * start request when the same keepalive instance is already running. The
+         * AccessibilityService itself remains exclusively system-bound.
+         */
         fun sync(context: Context, enabled: Boolean) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, AccessibilityKeepAliveService::class.java)
-            if (enabled) {
-                runCatching {
-                    appContext.startForegroundService(intent)
-                }.onFailure { error ->
-                    GuideAccessibilityLifecycleLog.record(
-                        appContext,
-                        "keepalive:start_failed:" + (error.message ?: error.javaClass.simpleName)
-                    )
+
+            if (!enabled) {
+                synchronized(startLock) {
+                    startRequested = false
                 }
-            } else {
                 appContext.stopService(intent)
+                return
+            }
+
+            val shouldStart = synchronized(startLock) {
+                if (startRequested) {
+                    false
+                } else {
+                    startRequested = true
+                    true
+                }
+            }
+
+            if (!shouldStart) {
+                GuideAccessibilityLifecycleLog.record(
+                    appContext,
+                    "keepalive:duplicate_start_skipped"
+                )
+                return
+            }
+
+            runCatching {
+                appContext.startForegroundService(intent)
+            }.onFailure { error ->
+                synchronized(startLock) {
+                    startRequested = false
+                }
+                GuideAccessibilityLifecycleLog.record(
+                    appContext,
+                    "keepalive:start_failed:" + (error.message ?: error.javaClass.simpleName)
+                )
             }
         }
     }
@@ -71,6 +106,9 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        synchronized(startLock) {
+            startRequested = true
+        }
         ensureNotificationChannel()
         startAsForeground()
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onCreate pid=" + Process.myPid())
@@ -97,6 +135,9 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(monitor)
+        synchronized(startLock) {
+            startRequested = false
+        }
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onDestroy")
         super.onDestroy()
     }

@@ -59,6 +59,7 @@
             android:name=".accessibility.GuideAccessibilityService"
             android:description="@string/accessibility_service_description"
             android:exported="true"
+            android:stopWithTask="false"
             android:label="@string/accessibility_service_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
