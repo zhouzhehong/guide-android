@@ -89,7 +89,7 @@ internal object GuideMarkdownPreprocessor {
         var previousWasBlank = true
         var previousWasListItem = false
 
-        source.lineSequence().forEach { rawLine ->
+        for (rawLine in source.lineSequence()) {
             val line = if (fenceCharacter == null) rawLine.trimEnd() else rawLine
             val fenceMatch = fenceStart.find(line)
 
