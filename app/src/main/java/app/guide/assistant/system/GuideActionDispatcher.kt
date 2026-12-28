@@ -130,10 +130,11 @@ class GuideActionDispatcher(context: Context) {
         var service = GuideAccessibilityService.current()
         // After a cold start or OEM process cleanup, Android may take a moment to rebind
         // an accessibility service that is still enabled in system settings.
-        repeat(24) {
-            if (service != null) return@repeat
+        var reconnectAttempts = 0
+        while (service == null && reconnectAttempts < 24) {
             delay(500)
             service = GuideAccessibilityService.current()
+            reconnectAttempts += 1
         }
         if (service == null) {
             return if (GuideAccessibilityService.isEnabled(appContext)) {
