@@ -103,8 +103,19 @@ class ThinkStreamProcessor {
         var rest = value
         while (rest.isNotEmpty()) {
             if (isThinking) {
+                val openIndex = if (implicitReasoningCandidate) rest.indexOf(THINK_OPEN) else -1
                 val closeIndex = rest.indexOf(THINK_CLOSE)
-                if (closeIndex >= 0) {
+                if (openIndex >= 0 && (closeIndex < 0 || openIndex < closeIndex)) {
+                    // A delayed explicit opening tag means the provisional prefix was body text.
+                    normalStringBuilder.append(thinkingStringBuilder)
+                    thinkingStringBuilder.clear()
+                    implicitReasoningCandidate = false
+                    isThinking = false
+                    if (openIndex > 0) normalStringBuilder.append(rest, 0, openIndex)
+                    isThinking = true
+                    hasFinishedThinking = false
+                    rest = rest.substring(openIndex + THINK_OPEN.length)
+                } else if (closeIndex >= 0) {
                     if (closeIndex > 0) {
                         thinkingStringBuilder.append(rest, 0, closeIndex)
                     }
