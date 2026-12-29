@@ -51,9 +51,13 @@ class ThinkStreamProcessor {
                 processText(splitTagTailBuffer.toString())
                 splitTagTailBuffer.clear()
             }
-            pendingTextBuffer.clear()
             if (isThinking) {
                 finishThinking()
+            } else if (pendingTextBuffer.isNotEmpty()) {
+                // Until a closing think tag arrives, Qwen may still be streaming reasoning
+                // without an opening <think> tag. Keep that prefix out of the visible answer.
+                normalStringBuilder.append(pendingTextBuffer)
+                pendingTextBuffer.clear()
             }
             return
         }
@@ -107,25 +111,22 @@ class ThinkStreamProcessor {
 
                 when {
                     openIndex >= 0 && (closeIndex < 0 || openIndex < closeIndex) -> {
+                        // Any buffered prefix before an explicit opening tag is final output.
+                        if (pendingTextBuffer.isNotEmpty()) {
+                            normalStringBuilder.append(pendingTextBuffer)
+                            pendingTextBuffer.clear()
+                        }
                         if (openIndex > 0) {
                             normalStringBuilder.append(rest, 0, openIndex)
                         }
-                        // Text preceding an explicit open tag is definitely final output.
-                        pendingTextBuffer.clear()
                         isThinking = true
                         rest = rest.substring(openIndex + THINK_OPEN.length)
                     }
 
                     closeIndex >= 0 -> {
                         val textBeforeClose = rest.substring(0, closeIndex)
-                        val rollbackLength = pendingTextBuffer.length
-                        if (rollbackLength > 0 && normalStringBuilder.length >= rollbackLength) {
-                            normalStringBuilder.delete(
-                                normalStringBuilder.length - rollbackLength,
-                                normalStringBuilder.length
-                            )
-                        }
                         // Some Qwen 3.5 streams start with reasoning and omit <think>.
+                        // This prefix was intentionally held back from normalStringBuilder.
                         thinkingStringBuilder.append(pendingTextBuffer)
                         thinkingStringBuilder.append(textBeforeClose)
                         pendingTextBuffer.clear()
@@ -134,7 +135,8 @@ class ThinkStreamProcessor {
                     }
 
                     else -> {
-                        normalStringBuilder.append(rest)
+                        // Ambiguous prelude: hold until </think> proves it was reasoning,
+                        // or end-of-stream proves this was an ordinary answer without think tags.
                         pendingTextBuffer.append(rest)
                         return
                     }
