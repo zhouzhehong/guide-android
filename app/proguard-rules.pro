@@ -6,3 +6,6 @@
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
+
+# The native streaming JNI bridge resolves this Kotlin callback by its exact method name.
+-keep interface app.guide.assistant.model.MnnNative$ProgressCallback { *; }
