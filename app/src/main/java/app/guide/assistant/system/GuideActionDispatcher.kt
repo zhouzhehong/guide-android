@@ -27,6 +27,7 @@ class GuideActionDispatcher(
     private val launchContext = context
     private val packageManager = appContext.packageManager
     private val nextEventId = AtomicLong(1L)
+    @Volatile private var nextExpectedForegroundPackage: String? = null
 
     private companion object {
         const val MAX_ACTIONS_PER_TURN = 8
@@ -74,6 +75,7 @@ class GuideActionDispatcher(
         onToolEvent: (ToolExecutionEvent) -> Unit = {},
         onProcessSummary: (String) -> Unit = {}
     ): String? {
+        nextExpectedForegroundPackage = null
         val envelope = parseEnvelope(modelOutput)
         if (envelope == null) {
             if (looksLikeActionRequest(modelOutput)) {
@@ -397,6 +399,7 @@ class GuideActionDispatcher(
                 appContext.startActivity(intent)
             }
 
+            nextExpectedForegroundPackage = target.packageName
             buildString {
                 append("已请求 Android 启动：")
                 append(target.label)
@@ -459,6 +462,18 @@ class GuideActionDispatcher(
     private suspend fun inspectAndInteract(task: String, engine: MnnLocalEngine): String {
         if (task.isBlank()) return "没有提供应用内操作目标。"
 
+        val expectedPackage = nextExpectedForegroundPackage
+        if (!expectedPackage.isNullOrBlank()) {
+            nextExpectedForegroundPackage = null
+            val foregroundReady = accessibilityBridgeClient.awaitForegroundPackage(
+                expectedPackage,
+                timeoutMs = 6_000L
+            )
+            if (!foregroundReady) {
+                return "已请求打开目标应用，但 Android 尚未确认它已切换到前台。为避免在错误页面操作，本轮已停止；请确认目标应用已显示后重试。"
+            }
+        }
+
         // Accessibility binding is system-managed. Query its current state immediately;
         // do not sleep or poll on an app-defined retry schedule.
         val serviceConnected = accessibilityBridgeClient.isServiceConnected()
@@ -515,12 +530,13 @@ class GuideActionDispatcher(
 
             val step = next.actions.first()
             val succeeded = when (step.optString("type")) {
-                "click_node" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "click")
-                "long_click_node" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "long_click")
-                "scroll_forward" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "scroll_forward")
-                "scroll_backward" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "scroll_backward")
+                "click_node" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "click", expectedPackage = snapshot?.packageName)
+                "long_click_node" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "long_click", expectedPackage = snapshot?.packageName)
+                "scroll_forward" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "scroll_forward", expectedPackage = snapshot?.packageName)
+                "scroll_backward" -> accessibilityBridgeClient.performNodeAction(step.optString("path"), "scroll_backward", expectedPackage = snapshot?.packageName)
                 "set_text" -> accessibilityBridgeClient.performNodeAction(
-                    step.optString("path"), "set_text", step.optString("text")
+                    step.optString("path"), "set_text", step.optString("text"),
+                    expectedPackage = snapshot?.packageName
                 )
                 "global_back" -> accessibilityBridgeClient.performGlobalBack()
                 "tap_at" -> accessibilityBridgeClient.performTap(
@@ -541,7 +557,7 @@ class GuideActionDispatcher(
             }
             if (next.done) return next.message.ifBlank { "已完成请求的界面操作。" }
 
-            delay(650L)
+            delay(250L)
             val nextSnapshot = accessibilityBridgeClient.readActiveWindowSnapshot()
                 ?.let(AccessibilityWindowSnapshot::fromModelJson)
                 ?: return "操作后无法重新读取当前窗口，已停止。"
