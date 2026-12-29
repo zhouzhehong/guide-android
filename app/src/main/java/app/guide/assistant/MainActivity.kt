@@ -365,7 +365,7 @@ private fun GuideRoot(
         } else {
             null
         }
-        accessibilityConnected = status?.connected == true && status.readableNodeCount > 0
+        accessibilityConnected = status?.let { it.connected && it.readableNodeCount > 0 } == true
         accessibilityCapabilityStatus = when {
             !accessibilitySetupComplete || !accessibilitySystemEnabled ->
                 "无障碍尚未授权或已在系统设置中关闭。"
