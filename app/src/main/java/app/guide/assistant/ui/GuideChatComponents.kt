@@ -381,6 +381,7 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
     }
 
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    val isThinking = isRunning && message.thinkingFinishedTime < 0L
     val isFailed = message.processStatus == ConversationProcessStatus.FAILED
     val elapsedLabel = if (message.thinkingFinishedTime >= 0L) {
         val seconds = message.thinkingFinishedTime / 1000.0
@@ -389,8 +390,8 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
         "已思考"
     }
     val label = when {
-        isRunning -> "思考中..."
         isFailed -> "处理未完成"
+        isThinking -> "思考中..."
         else -> elapsedLabel
     }
 
@@ -417,7 +418,7 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
                     .padding(vertical = 6.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isRunning) {
+                if (isThinking) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         color = GuideMuted,
