@@ -497,14 +497,27 @@ class GuideAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun performTap(x: Float, y: Float): Boolean {
+    private fun foregroundMatches(expectedPackage: String?): Boolean {
+        if (expectedPackage.isNullOrBlank()) return true
+        val currentPackage = activeWindowRoot()?.packageName?.toString()
+        return currentPackage == expectedPackage
+    }
+
+    fun performTap(x: Float, y: Float, expectedPackage: String? = null): Boolean {
+        if (!foregroundMatches(expectedPackage)) return false
         val gesture = buildTapGesture(x, y, long = false) ?: return false
         return dispatchGestureAndWait(gesture, 120L)
     }
 
     fun performSwipe(
-        startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        durationMs: Long,
+        expectedPackage: String? = null
     ): Boolean {
+        if (!foregroundMatches(expectedPackage)) return false
         val gesture = buildSwipeGesture(startX, startY, endX, endY, durationMs) ?: return false
         return dispatchGestureAndWait(gesture, durationMs.coerceIn(120L, 1_500L))
     }
