@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -573,6 +576,7 @@ internal fun GuideConversationSidebar(
         modifier
             .fillMaxSize()
             .background(GuideWhite)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
     ) {
         Text("聊天", color = GuideInk, fontSize = 25.sp, fontWeight = FontWeight.Medium)
