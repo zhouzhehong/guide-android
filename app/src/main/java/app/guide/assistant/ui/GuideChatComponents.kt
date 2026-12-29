@@ -92,6 +92,7 @@ data class ConversationMessage(
     val text: String,
     val processStatus: ConversationProcessStatus? = null,
     val processSummary: String = "",
+    val decisionSummary: String = "",
     val toolEvents: List<ToolExecutionEvent> = emptyList()
 )
 
@@ -431,8 +432,10 @@ private fun ThinkingProcess(message: ConversationMessage) {
                 Text("处理摘要", color = GuideInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    message.processSummary.ifBlank {
-                        if (isRunning) "本地模型正在处理你的请求。" else "本轮处理已结束。"
+                    message.decisionSummary.ifBlank {
+                        message.processSummary.ifBlank {
+                            if (isRunning) "本地模型正在处理你的请求。" else "本轮处理已结束。"
+                        }
                     },
                     color = GuideInk,
                     fontSize = 12.sp,
@@ -454,7 +457,7 @@ private fun ThinkingProcess(message: ConversationMessage) {
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "这里只展示处理摘要和实际发生的工具调用。",
+                    "这里只展示面向用户的处理说明和实际发生的工具调用，不展示模型内部隐含推理。",
                     color = GuideInk,
                     fontSize = 10.sp
                 )

@@ -433,25 +433,50 @@ private fun GuideRoot(
                         engineState.value = activeEngine
                     }
 
+                    updateAssistantMessage(assistantMessageId) {
+                        it.copy(processSummary = "正在分析请求并生成回答。")
+                    }
                     val rawAnswer = activeEngine.generate(userText).text
                     updateAssistantMessage(assistantMessageId) {
-                        it.copy(processSummary = "模型已返回结果，正在检查是否需要执行工具。")
+                        it.copy(processSummary = "模型已生成回答，正在检查是否需要执行 Android 操作。")
                     }
                     val dispatched = actionDispatcher.dispatch(
                         rawAnswer,
-                        activeEngine
-                    ) { event ->
-                        appendToolEvent(assistantMessageId, event)
-                    }
+                        activeEngine,
+                        onToolEvent = { event ->
+                            appendToolEvent(assistantMessageId, event)
+                            updateAssistantMessage(assistantMessageId) { current ->
+                                current.copy(
+                                    processSummary = if (event.status == ToolEventStatus.RUNNING) {
+                                        "正在执行：" + event.toolName + "。"
+                                    } else {
+                                        "已完成：" + event.toolName + "，正在整理结果。"
+                                    }
+                                )
+                            }
+                        },
+                        onProcessSummary = { summary ->
+                            updateAssistantMessage(assistantMessageId) { current ->
+                                current.copy(decisionSummary = summary)
+                            }
+                        }
+                    )
                     val answer = dispatched ?: rawAnswer
                     updateAssistantMessage(assistantMessageId) {
                         it.copy(
                             text = answer.ifBlank { "本地模型没有生成可显示的内容。" },
                             processStatus = ConversationProcessStatus.COMPLETE,
                             processSummary = if (it.toolEvents.isEmpty()) {
-                                "本轮回答由本地模型生成，没有调用 Android 工具。"
+                                "回答已生成，本轮没有调用 Android 工具。"
                             } else {
-                                "本轮由本地模型生成回答，并记录了实际执行的 Android 工具调用。"
+                                "本轮处理已完成，已记录实际执行的 Android 工具调用。"
+                            },
+                            decisionSummary = it.decisionSummary.ifBlank {
+                                if (it.toolEvents.isEmpty()) {
+                                    "已理解你的请求，并由本地模型直接生成回答。"
+                                } else {
+                                    "已根据请求选择并执行相应的 Android 操作。"
+                                }
                             }
                         )
                     }
