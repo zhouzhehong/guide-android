@@ -726,6 +726,7 @@ internal fun GuideSettingsScreen(
     modelLabel: String,
     accessibilityEnabled: Boolean,
     accessibilityConnected: Boolean,
+    accessibilityStatusDetail: String = "",
     notificationGranted: Boolean,
     onModel: () -> Unit,
     onPermissions: () -> Unit,
@@ -745,7 +746,8 @@ internal fun GuideSettingsScreen(
         SettingsRow(
             "无障碍服务",
             when {
-                accessibilityConnected -> "已连接"
+                accessibilityStatusDetail.isNotBlank() -> accessibilityStatusDetail
+                accessibilityConnected -> "服务已连接"
                 accessibilityEnabled -> "系统已授权 · 服务未连接"
                 else -> "尚未开启"
             },
