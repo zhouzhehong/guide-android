@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +32,6 @@ fun NotificationPermissionSetupScreen(
     accessibilitySystemEnabled: Boolean,
     liveUpdateSettingsAvailable: Boolean,
     onRequestNotificationPermission: () -> Unit,
-    onOpenNotificationSettings: () -> Unit,
     onOpenLiveUpdateSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onContinue: () -> Unit
@@ -125,18 +123,8 @@ fun NotificationPermissionSetupScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = ink)
                     ) {
                         Text(
-                            if (chinese) "申请通知权限" else "Allow notifications",
+                            if (chinese) "开启通知" else "Enable notifications",
                             color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenNotificationSettings,
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(
-                            if (chinese) "打开应用通知设置" else "Open app notification settings",
-                            color = ink, fontSize = 13.sp
                         )
                     }
                 } else if (!liveUpdateGranted && liveUpdateSettingsAvailable) {
