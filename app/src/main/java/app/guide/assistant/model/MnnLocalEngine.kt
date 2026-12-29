@@ -30,9 +30,12 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
             - {"type":"set_timer","seconds":300,"message":"optional label"}
             - {"type":"open_settings","setting":"wifi|bluetooth|display|sound|date_time|accessibility"}
             - {"type":"inspect_and_interact","task":"what to do inside the current foreground app"}
-            For app-only requests, emit one launch_app action per app requested.
-            For tasks inside apps, launch the app first when needed, then use inspect_and_interact.
-            The host invokes Android APIs and system intents. Never invent package names, shell commands, or arbitrary intents.
+            Command routing rules (keep these paths strictly separate):
+            1. If the user only asks to open, launch, or switch to one or more apps, emit only launch_app actions. Do not call inspect_and_interact and do not use AccessibilityService just to open an app.
+            2. If the user asks to do something inside an app (read its current screen, find information, tap a control, enter text, scroll, or navigate), first emit launch_app for the named app only when it is not already the foreground app, then emit inspect_and_interact for the in-app task. The host opens apps with Android launcher Intents; AccessibilityService is reserved for the subsequent in-app interaction.
+            3. If the user asks to open an Android settings page or invoke a supported system function, use open_settings, set_alarm, or set_timer rather than AccessibilityService.
+            4. For requests to open multiple apps only, emit one launch_app action per requested app, in the order requested.
+            The host resolves visible launcher app names against Android launcher activities and invokes the exact launcher component. Never invent package names, shell commands, or arbitrary intents.
             When the host supplies an accessibility node tree, output one safe action at a time:
             {"type":"click_node","path":"0.1"}, {"type":"long_click_node","path":"0.1"},
             {"type":"scroll_forward","path":"0.1"}, {"type":"scroll_backward","path":"0.1"},
