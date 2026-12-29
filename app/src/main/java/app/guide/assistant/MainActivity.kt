@@ -65,6 +65,7 @@ import app.guide.assistant.accessibility.GuideAccessibilityService
 import app.guide.assistant.model.ModelManagerDialog
 import app.guide.assistant.model.ModelScopeModelInstaller
 import app.guide.assistant.model.MnnLocalEngine
+import app.guide.assistant.model.ThinkStreamProcessor
 import app.guide.assistant.security.DeviceGateScreen
 import app.guide.assistant.security.DevicePreflight
 import app.guide.assistant.security.PreflightLoadingScreen
@@ -77,6 +78,7 @@ import app.guide.assistant.ui.GuideComposer
 import app.guide.assistant.ui.GuideEmptyState
 import app.guide.assistant.ui.GuideInfoDialog
 import app.guide.assistant.ui.GuideMessageItem
+import app.guide.assistant.ui.ThoughtTimelineItem
 import app.guide.assistant.ui.GuideSettingsScreen
 import app.guide.assistant.ui.GuideTopBar
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
@@ -87,6 +89,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -368,6 +371,16 @@ private fun GuideRoot(
         if (index >= 0) messages[index] = transform(messages[index])
     }
 
+    fun createTimeline(
+        thinkingText: String,
+        toolEvents: List<ToolExecutionEvent>
+    ): List<ThoughtTimelineItem> = buildList {
+        if (thinkingText.isNotBlank()) {
+            add(ThoughtTimelineItem.Thought(thinkingText))
+        }
+        toolEvents.forEach { add(ThoughtTimelineItem.ToolStep(it)) }
+    }
+
     fun appendToolEvent(messageId: Long, event: ToolExecutionEvent) {
         updateAssistantMessage(messageId) { current ->
             val existingIndex = current.toolEvents.indexOfFirst { it.id == event.id }
@@ -378,6 +391,7 @@ private fun GuideRoot(
             }).takeLast(MAX_RETAINED_TOOL_EVENTS)
             current.copy(
                 toolEvents = updatedEvents,
+                timeline = createTimeline(current.thinkingText, updatedEvents),
                 processSummary = if (event.status == ToolEventStatus.RUNNING) {
                     "模型正在执行与请求相关的手机操作。"
                 } else {
@@ -437,46 +451,81 @@ private fun GuideRoot(
                         it.copy(processSummary = "正在分析请求并生成回答。")
                     }
                     val modelPrompt = actionDispatcher.promptWithLauncherInventory(userText)
-                    val rawAnswer = activeEngine.generate(modelPrompt).text
-                    updateAssistantMessage(assistantMessageId) {
-                        it.copy(processSummary = "模型已生成回答，正在检查是否需要执行 Android 操作。")
-                    }
-                    val dispatched = actionDispatcher.dispatch(
-                        rawAnswer,
-                        activeEngine,
-                        onToolEvent = { event ->
-                            appendToolEvent(assistantMessageId, event)
+                    val streamProcessor = ThinkStreamProcessor().apply { begin() }
+
+                    // The native callback is synchronous so each chunk is separated and
+                    // reflected in Compose before the next decode step proceeds.
+                    activeEngine.generateStream(modelPrompt) { chunk ->
+                        streamProcessor.process(chunk)
+                        runBlocking(Dispatchers.Main.immediate) {
+                            val thinkingText = streamProcessor.thinkingStringBuilder.toString()
+                            val normalText = streamProcessor.normalStringBuilder.toString()
                             updateAssistantMessage(assistantMessageId) { current ->
                                 current.copy(
-                                    processSummary = if (event.status == ToolEventStatus.RUNNING) {
-                                        "正在执行：" + event.toolName + "。"
+                                    text = normalText,
+                                    thinkingText = thinkingText,
+                                    thinkingFinishedTime = streamProcessor.thinkTimeMs,
+                                    timeline = createTimeline(thinkingText, current.toolEvents),
+                                    processSummary = if (streamProcessor.isThinking) {
+                                        "正在生成思考摘要。"
                                     } else {
-                                        "已完成：" + event.toolName + "，正在整理结果。"
+                                        "正在生成最终回复。"
                                     }
                                 )
                             }
-                        },
-                        onProcessSummary = { summary ->
-                            updateAssistantMessage(assistantMessageId) { current ->
-                                current.copy(decisionSummary = summary)
-                            }
                         }
-                    )
-                    val answer = dispatched ?: rawAnswer
+                        false
+                    }
+
+                    val normalAnswer = streamProcessor.normalStringBuilder.toString()
+                    val generationStopped = activeEngine.wasGenerationStopped
+                    val dispatched = if (generationStopped) {
+                        null
+                    } else {
+                        actionDispatcher.dispatch(
+                            normalAnswer,
+                            activeEngine,
+                            onToolEvent = { event ->
+                                appendToolEvent(assistantMessageId, event)
+                                updateAssistantMessage(assistantMessageId) { current ->
+                                    current.copy(
+                                        processSummary = if (event.status == ToolEventStatus.RUNNING) {
+                                            "正在执行：" + event.toolName + "。"
+                                        } else {
+                                            "已完成：" + event.toolName + "，正在整理结果。"
+                                        }
+                                    )
+                                }
+                            },
+                            onProcessSummary = { summary ->
+                                updateAssistantMessage(assistantMessageId) { current ->
+                                    current.copy(decisionSummary = summary)
+                                }
+                            }
+                        )
+                    }
+                    val answer = when {
+                        generationStopped -> normalAnswer.ifBlank { "已停止生成。" }
+                        else -> dispatched ?: normalAnswer
+                    }
                     updateAssistantMessage(assistantMessageId) {
+                        val finalThinking = streamProcessor.thinkingStringBuilder.toString()
                         it.copy(
                             text = answer.ifBlank { "本地模型没有生成可显示的内容。" },
+                            thinkingText = finalThinking,
+                            thinkingFinishedTime = streamProcessor.thinkTimeMs,
+                            timeline = createTimeline(finalThinking, it.toolEvents),
                             processStatus = ConversationProcessStatus.COMPLETE,
-                            processSummary = if (it.toolEvents.isEmpty()) {
-                                "回答已生成，本轮没有调用 Android 工具。"
-                            } else {
-                                "本轮处理已完成，已记录实际执行的 Android 工具调用。"
+                            processSummary = when {
+                                generationStopped -> "已按你的停止请求结束生成。"
+                                it.toolEvents.isEmpty() -> "回答已生成，本轮没有调用 Android 工具。"
+                                else -> "本轮处理已完成，已记录实际执行的 Android 工具调用。"
                             },
                             decisionSummary = it.decisionSummary.ifBlank {
-                                if (it.toolEvents.isEmpty()) {
-                                    "已理解你的请求，并由本地模型直接生成回答。"
-                                } else {
-                                    "已根据请求选择并执行相应的 Android 操作。"
+                                when {
+                                    generationStopped -> "生成已按你的请求停止。"
+                                    it.toolEvents.isEmpty() -> "已理解你的请求，并由本地模型直接生成回答。"
+                                    else -> "已根据请求选择并执行相应的 Android 操作。"
                                 }
                             }
                         )
@@ -634,6 +683,7 @@ private fun GuideRoot(
                             dialogTitle = "语音输入"
                             dialogBody = "语音输入尚未开放，当前可以使用文字与指南对话。"
                         },
+                        onStop = { engineState.value?.requestStopGeneration() },
                         generating = generating
                     )
                 } else {
