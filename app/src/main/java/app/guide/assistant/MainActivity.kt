@@ -92,6 +92,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val GuideBackground = Color(0xFFFFFFFF)
 private val GuideForeground = Color(0xFF202124)
@@ -307,6 +308,7 @@ private fun GuideRoot(
     val scope = rememberCoroutineScope()
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
+    val stopGenerationRequested = remember { AtomicBoolean(false) }
     val actionDispatcher = remember(activityContext, accessibilityBridgeClient) {
         GuideActionDispatcher(activityContext, accessibilityBridgeClient)
     }
@@ -405,6 +407,7 @@ private fun GuideRoot(
         val userText = input.trim()
         if (userText.isEmpty() || generating || selectedTab != 0) return
 
+        stopGenerationRequested.set(false)
         input = ""
         while (messages.size > MAX_RETAINED_MESSAGES - 2) {
             messages.removeAt(0)
@@ -454,31 +457,36 @@ private fun GuideRoot(
                     val streamProcessor = ThinkStreamProcessor().apply { begin() }
 
                     // The native callback is synchronous so each chunk is separated and
-                    // reflected in Compose before the next decode step proceeds.
-                    activeEngine.generateStream(modelPrompt) { chunk ->
-                        streamProcessor.process(chunk)
-                        runBlocking(Dispatchers.Main.immediate) {
-                            val thinkingText = streamProcessor.thinkingStringBuilder.toString()
-                            val normalText = streamProcessor.normalStringBuilder.toString()
-                            updateAssistantMessage(assistantMessageId) { current ->
-                                current.copy(
-                                    text = normalText,
-                                    thinkingText = thinkingText,
-                                    thinkingFinishedTime = streamProcessor.thinkTimeMs,
-                                    timeline = createTimeline(thinkingText, current.toolEvents),
-                                    processSummary = if (streamProcessor.isThinking) {
-                                        "正在生成思考摘要。"
-                                    } else {
-                                        "正在生成最终回复。"
-                                    }
-                                )
+                    // reflected in Compose before the next decode step proceeds. If Stop
+                    // was tapped while the model was loading, do not start native decoding.
+                    if (stopGenerationRequested.get()) {
+                        streamProcessor.process(null)
+                    } else {
+                        activeEngine.generateStream(modelPrompt) { chunk ->
+                            streamProcessor.process(chunk)
+                            runBlocking(Dispatchers.Main.immediate) {
+                                val thinkingText = streamProcessor.thinkingStringBuilder.toString()
+                                val normalText = streamProcessor.normalStringBuilder.toString()
+                                updateAssistantMessage(assistantMessageId) { current ->
+                                    current.copy(
+                                        text = normalText,
+                                        thinkingText = thinkingText,
+                                        thinkingFinishedTime = streamProcessor.thinkTimeMs,
+                                        timeline = createTimeline(thinkingText, current.toolEvents),
+                                        processSummary = if (streamProcessor.isThinking) {
+                                            "正在生成思考摘要。"
+                                        } else {
+                                            "正在生成最终回复。"
+                                        }
+                                    )
+                                }
                             }
+                            stopGenerationRequested.get()
                         }
-                        false
                     }
 
                     val normalAnswer = streamProcessor.normalStringBuilder.toString()
-                    val generationStopped = activeEngine.wasGenerationStopped
+                    val generationStopped = stopGenerationRequested.get() || activeEngine.wasGenerationStopped
                     val dispatched = if (generationStopped) {
                         null
                     } else {
@@ -683,7 +691,10 @@ private fun GuideRoot(
                             dialogTitle = "语音输入"
                             dialogBody = "语音输入尚未开放，当前可以使用文字与指南对话。"
                         },
-                        onStop = { engineState.value?.requestStopGeneration() },
+                        onStop = {
+                            stopGenerationRequested.set(true)
+                            engineState.value?.requestStopGeneration()
+                        },
                         generating = generating
                     )
                 } else {
