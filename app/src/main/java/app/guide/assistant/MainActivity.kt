@@ -658,7 +658,8 @@ private fun GuideRoot(
             onModelDeleting = {
                 engineState.value?.close()
                 engineState.value = null
-            }
+            },
+            onOpenPermissions = { showPermissionSetup = true }
         )
     }
 
