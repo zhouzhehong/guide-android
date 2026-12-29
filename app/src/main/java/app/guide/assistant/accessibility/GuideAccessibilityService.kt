@@ -274,25 +274,35 @@ class GuideAccessibilityService : AccessibilityService() {
     }
 
     private fun activeWindowRoot(): AccessibilityNodeInfo? {
-        rootInActiveWindow
-            ?.takeIf { it.isVisibleToUser && !it.packageName.isNullOrEmpty() }
+        runCatching { rootInActiveWindow }
+            .getOrNull()
+            ?.takeIf { runCatching { it.isVisibleToUser && !it.packageName.isNullOrEmpty() }.getOrDefault(false) }
             ?.let { return it }
+
         val currentWindows = runCatching { windows.sortedByDescending { it.layer } }.getOrDefault(emptyList())
         val ordered = currentWindows.filter {
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM
-        }.sortedWith(compareByDescending<AccessibilityWindowInfo> { it.isFocused }.thenByDescending { it.isActive }.thenByDescending { it.layer })
+        }.sortedWith(
+            compareByDescending<AccessibilityWindowInfo> { it.isFocused }
+                .thenByDescending { it.isActive }
+                .thenByDescending { it.layer }
+        )
         for (window in ordered) {
             val root = runCatching { window.root }.getOrNull() ?: continue
-            if (root.isVisibleToUser && !root.packageName.isNullOrEmpty()) return root
+            if (runCatching { root.isVisibleToUser && !root.packageName.isNullOrEmpty() }.getOrDefault(false)) {
+                return root
+            }
         }
         return null
     }
 
     fun readActiveWindowSnapshot(): AccessibilityWindowSnapshot? {
         val root = activeWindowRoot() ?: return null
-        val output = ArrayList<AccessibilityNodeSnapshot>(256)
-        collectNodes(root, "", 0, output)
-        return AccessibilityWindowSnapshot(root.packageName?.toString().orEmpty(), output)
+        return runCatching {
+            val output = ArrayList<AccessibilityNodeSnapshot>(256)
+            collectNodes(root, "", 0, output)
+            AccessibilityWindowSnapshot(root.packageName?.toString().orEmpty(), output)
+        }.getOrNull()
     }
 
     private fun collectNodes(
