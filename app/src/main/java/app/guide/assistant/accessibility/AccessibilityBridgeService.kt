@@ -98,7 +98,7 @@ class AccessibilityBridgeService : Service() {
         val service = GuideAccessibilityService.current()
         when (message.what) {
             CMD_STATUS -> {
-                val snapshot = service?.readActiveWindowSnapshot()
+                val snapshot = runCatching { service?.readActiveWindowSnapshot() }.getOrNull()
                 val data = Bundle().apply {
                     putBoolean(KEY_CONNECTED, service != null)
                     putInt(KEY_SERVICE_PID, if (service != null) Process.myPid() else -1)
@@ -116,7 +116,7 @@ class AccessibilityBridgeService : Service() {
             }
 
             CMD_READ_SNAPSHOT -> {
-                val snapshot = service?.readActiveWindowSnapshot()
+                val snapshot = runCatching { service?.readActiveWindowSnapshot() }.getOrNull()
                 if (snapshot == null) {
                     sendReply(replyTo, message, Bundle().apply {
                         putBoolean(KEY_RESULT, false)
@@ -128,40 +128,46 @@ class AccessibilityBridgeService : Service() {
             }
 
             CMD_NODE_ACTION -> {
-                val result = service?.performNodeAction(
-                    message.data.getString(KEY_PATH).orEmpty(),
-                    message.data.getString(KEY_ACTION).orEmpty(),
-                    message.data.getString(KEY_TEXT),
-                    message.data.getString(KEY_EXPECTED_PACKAGE)
-                ) == true
+                val result = runCatching {
+                    service?.performNodeAction(
+                        message.data.getString(KEY_PATH).orEmpty(),
+                        message.data.getString(KEY_ACTION).orEmpty(),
+                        message.data.getString(KEY_TEXT),
+                        message.data.getString(KEY_EXPECTED_PACKAGE)
+                    ) == true
+                }.getOrDefault(false)
                 sendBoolean(replyTo, message, result)
             }
 
             CMD_GLOBAL_BACK -> sendBoolean(
-                replyTo, message, service?.performGlobalBack() == true
+                replyTo, message, runCatching { service?.performGlobalBack() == true }.getOrDefault(false)
             )
 
             CMD_TAP -> sendBoolean(
                 replyTo,
                 message,
-                service?.performTap(
-                    message.data.getFloat(KEY_X, -1f),
-                    message.data.getFloat(KEY_Y, -1f),
-                    message.data.getString(KEY_EXPECTED_PACKAGE)
-                ) == true
+                runCatching {
+                    service?.performTap(
+                        message.data.getFloat(KEY_X, -1f),
+                        message.data.getFloat(KEY_Y, -1f),
+                        message.data.getString(KEY_EXPECTED_PACKAGE)
+                    ) == true
+                }.getOrDefault(false)
             )
 
             CMD_SWIPE -> sendBoolean(
                 replyTo,
                 message,
-                service?.performSwipe(
-                    message.data.getFloat(KEY_START_X, -1f),
-                    message.data.getFloat(KEY_START_Y, -1f),
-                    message.data.getFloat(KEY_END_X, -1f),
-                    message.data.getFloat(KEY_END_Y, -1f),
-                    message.data.getLong(KEY_DURATION, 400L),
-                    message.data.getString(KEY_EXPECTED_PACKAGE)
-                ) == true
+                runCatching {
+                    service?.performSwipe(
+                        message.data.getFloat(KEY_START_X, -1f),
+                        message.data.getFloat(KEY_START_Y, -1f),
+                        message.data.getFloat(KEY_END_X, -1f),
+                        message.data.getFloat(KEY_END_Y, -1f),
+                        message.data.getLong(KEY_DURATION, 400L),
+                        message.data.getString(KEY_EXPECTED_PACKAGE)
+                    ) == true
+                }.getOrDefault(false)
             )
 
             CMD_SCREENSHOT -> sendScreenshot(replyTo, message, service)
@@ -170,15 +176,20 @@ class AccessibilityBridgeService : Service() {
                 val expected = message.data.getString(KEY_EXPECTED_PACKAGE).orEmpty()
                 val timeoutMs = message.data.getLong(KEY_TIMEOUT_MS, 5_000L).coerceIn(250L, 8_000L)
                 scope.launch {
-                    val arrived = service?.awaitForegroundPackage(expected, timeoutMs) == true
+                    val arrived = runCatching {
+                        service?.awaitForegroundPackage(expected, timeoutMs) == true
+                    }.getOrDefault(false)
                     sendBoolean(replyTo, message, arrived)
                 }
             }
 
             CMD_TASK_GLOW -> {
                 val active = message.data.getBoolean(KEY_ACTIVE, false)
-                service?.setTaskGlow(active)
-                sendBoolean(replyTo, message, service != null)
+                val applied = runCatching {
+                    service?.setTaskGlow(active)
+                    service != null
+                }.getOrDefault(false)
+                sendBoolean(replyTo, message, applied)
             }
 
             else -> sendReply(replyTo, message, Bundle().apply {
