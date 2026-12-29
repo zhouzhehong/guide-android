@@ -170,7 +170,7 @@ fun NotificationPermissionSetupScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (chinese) "可以稍后从顶部“权限”入口继续设置。拒绝通知不会关闭无障碍服务。" else "You can finish this later from Permissions. Denying notifications does not disable accessibility.",
+                    if (chinese) "可以在“设置 → 通知与实时进度”中随时管理。拒绝通知不会关闭无障碍服务。" else "Manage these options any time in Settings. Denying notifications does not disable accessibility.",
                     color = muted, fontSize = 11.sp
                 )
             }
