@@ -373,14 +373,14 @@ internal fun GuideMessageItem(message: ConversationMessage) {
 
 @Composable
 private fun ThinkingTimelineSection(message: ConversationMessage) {
+    val isRunning = message.processStatus == ConversationProcessStatus.THINKING
     if (!message.showThinking ||
-        (message.thinkingText.isBlank() && message.timeline.isEmpty())
+        (!isRunning && message.thinkingText.isBlank() && message.timeline.isEmpty())
     ) {
         return
     }
 
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
-    val isRunning = message.processStatus == ConversationProcessStatus.THINKING
     val isFailed = message.processStatus == ConversationProcessStatus.FAILED
     val elapsedLabel = if (message.thinkingFinishedTime >= 0L) {
         val seconds = message.thinkingFinishedTime / 1000.0
