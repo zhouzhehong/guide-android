@@ -23,6 +23,10 @@ class ThinkStreamProcessor {
     var isThinking: Boolean = false
         private set
 
+    /** Qwen may omit the opening think tag; this prefix is withheld until its closing tag. */
+    val hasPendingReasoningPrelude: Boolean
+        get() = !isThinking && pendingTextBuffer.isNotEmpty()
+
     var generateBeginTime: Long = 0L
         private set
 
