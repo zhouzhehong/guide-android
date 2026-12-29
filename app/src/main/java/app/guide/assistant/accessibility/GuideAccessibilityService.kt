@@ -184,12 +184,10 @@ class GuideAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Never collect event text. Window events are used only to synchronize app handoff.
-        if (event == null || event.eventType !in setOf(
-                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                AccessibilityEvent.TYPE_WINDOWS_CHANGED,
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-            )
+        // Never collect event text. Only inspect windows while an app-handoff waiter exists.
+        if (event == null || foregroundWaiters.isEmpty()) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) return
 
         val foreground = currentForegroundPackage() ?: event.packageName?.toString()
