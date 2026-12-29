@@ -88,7 +88,14 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
     }
 
     override suspend fun generate(prompt: String): AssistantReply {
-        return AssistantReply(generateStream(prompt) { false })
+        // Non-chat call sites (for example, a second model pass after reading an
+        // accessibility tree or screenshot) also receive only the final body.
+        val processor = ThinkStreamProcessor().apply { begin() }
+        generateStream(prompt) { chunk ->
+            processor.process(chunk)
+            false
+        }
+        return AssistantReply(processor.normalStringBuilder.toString())
     }
 
     suspend fun understandScreenshot(task: String, pngBytes: ByteArray): String = withContext(Dispatchers.IO) {
