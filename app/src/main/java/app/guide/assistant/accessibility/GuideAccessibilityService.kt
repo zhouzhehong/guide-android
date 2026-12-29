@@ -12,6 +12,7 @@ import android.accessibilityservice.GestureDescription
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.view.Display
@@ -105,6 +106,8 @@ data class AccessibilityWindowSnapshot(
 class GuideAccessibilityService : AccessibilityService() {
     private val gestureThread = HandlerThread("guide-a11y-gesture").apply { start() }
     private val gestureHandler = Handler(gestureThread.looper)
+    private val glowHandler = Handler(Looper.getMainLooper())
+    private val glowLeaseExpiry = Runnable { setTaskGlow(false) }
     private val foregroundWaiters = CopyOnWriteArrayList<(String?) -> Unit>()
     private var edgeGlowOverlay: GuideEdgeGlowOverlay? = null
     @Volatile private var taskGlowActive = false
@@ -232,9 +235,13 @@ class GuideAccessibilityService : AccessibilityService() {
 
     fun setTaskGlow(active: Boolean) {
         taskGlowActive = active
+        glowHandler.removeCallbacks(glowLeaseExpiry)
         if (active) {
             val overlay = edgeGlowOverlay ?: GuideEdgeGlowOverlay(this).also { edgeGlowOverlay = it }
             overlay.show()
+            // If the UI process dies before sending the matching stop command, do not
+            // leave the edge layer stuck on indefinitely.
+            glowHandler.postDelayed(glowLeaseExpiry, 120_000L)
         } else {
             edgeGlowOverlay?.hide()
             edgeGlowOverlay = null
@@ -259,6 +266,7 @@ class GuideAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onDestroy")
         setTaskGlow(false)
+        glowHandler.removeCallbacks(glowLeaseExpiry)
         foregroundWaiters.clear()
         gestureThread.quitSafely()
         if (activeService === this) activeService = null
