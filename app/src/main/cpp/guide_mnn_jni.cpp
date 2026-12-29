@@ -145,7 +145,7 @@ public:
 
     void notifyEndOfStream() {
         if (!callback_ || env_->ExceptionCheck()) return;
-        env_->CallBooleanMethod(callback_, onProgress_, nullptr);
+        env_->CallBooleanMethod(callback_, onProgress_, static_cast<jstring>(nullptr));
         if (env_->ExceptionCheck()) {
             callbackFailed_ = true;
             stopRequested_ = true;
