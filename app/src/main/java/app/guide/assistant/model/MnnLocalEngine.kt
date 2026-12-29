@@ -38,6 +38,7 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
             4. For requests to open multiple apps only, emit one launch_app action per requested app, in the order requested.
             5. For every phone-action request, include a short reasoning_summary explaining the user-facing decision in one sentence.
             6. Emit only action types explicitly listed as supported. Never add commentary as fake action objects.
+            When the host prompt includes a "当前设备可启动应用清单", choose the requested app from that exact list and prefer its exact displayed label in the launch_app action. You may use its listed package name when that is more precise. Common names such as 微信/WeChat/Weixin and 高德/高德地图/Amap may refer to the same app; let the host's verified package alias mapping resolve them.
             The host resolves visible launcher app names against Android launcher activities and invokes the exact launcher component. Never invent package names, shell commands, or arbitrary intents.
             When the host supplies an accessibility node tree, output one safe action at a time:
             {"type":"click_node","path":"0.1"}, {"type":"long_click_node","path":"0.1"},
