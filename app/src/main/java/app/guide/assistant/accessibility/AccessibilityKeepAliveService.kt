@@ -31,6 +31,8 @@ class AccessibilityKeepAliveService : Service() {
         private const val CHANNEL_ID = "guide_accessibility_keepalive_v2"
         private const val LEGACY_CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
+        // Notification visibility/status reconciliation only. This is not an accessibility
+        // discovery, service-binding, or reconnection timer.
         private const val MONITOR_INTERVAL_MS = 15_000L
 
         /**
@@ -42,8 +44,24 @@ class AccessibilityKeepAliveService : Service() {
         fun sync(context: Context, enabled: Boolean) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, AccessibilityKeepAliveService::class.java)
-            if (!enabled) {
-                appContext.stopService(intent)
+            val userActivated = AccessibilityUserActivation.isActivated(appContext)
+            val accessibilityEnabled = GuideAccessibilityService.isEnabled(appContext)
+
+            // Every startup path is gated here, not just the Activity path. An automatically
+            // rebound AccessibilityService must never create our keepalive service before the
+            // user has opened Guide in this installation.
+            if (!enabled || !userActivated || !accessibilityEnabled) {
+                val reason = when {
+                    !enabled -> "requested_stop"
+                    !userActivated -> "user_not_activated"
+                    else -> "accessibility_not_enabled"
+                }
+                GuideAccessibilityLifecycleLog.record(
+                    appContext,
+                    "keepalive:start_blocked reason=$reason user_activated=$userActivated" +
+                        " accessibility_enabled=$accessibilityEnabled"
+                )
+                runCatching { appContext.stopService(intent) }
                 return
             }
 
@@ -61,6 +79,7 @@ class AccessibilityKeepAliveService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastConnected: Boolean? = null
     private var lastNotificationBlockReason: String? = null
+    private var foregroundStarted = false
 
     /**
      * The notification is user-dismissible on recent Android releases even while the FGS lives.
@@ -69,7 +88,19 @@ class AccessibilityKeepAliveService : Service() {
     private val monitor = object : Runnable {
         override fun run() {
             if (!GuideAccessibilityService.isEnabled(this@AccessibilityKeepAliveService)) {
-                GuideAccessibilityLifecycleLog.record(this@AccessibilityKeepAliveService, "keepalive:permission_disabled")
+                val cleared = AccessibilityUserActivation.setActivated(this@AccessibilityKeepAliveService, false)
+                GuideAccessibilityLifecycleLog.record(
+                    this@AccessibilityKeepAliveService,
+                    "keepalive:permission_disabled activation_cleared=$cleared"
+                )
+                stopSelf()
+                return
+            }
+            if (!AccessibilityUserActivation.isActivated(this@AccessibilityKeepAliveService)) {
+                GuideAccessibilityLifecycleLog.record(
+                    this@AccessibilityKeepAliveService,
+                    "keepalive:user_activation_missing"
+                )
                 stopSelf()
                 return
             }
@@ -146,34 +177,57 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     override fun onCreate() {
+        // Keep creation intentionally lightweight. The foreground-eligibility checks and
+        // startForeground() happen immediately in onStartCommand, before any diagnostic I/O.
         super.onCreate()
-        ensureNotificationChannel()
-        startAsForeground()
-        GuideAccessibilityLifecycleLog.record(
-            this,
-            "keepalive:onCreate pid=" + Process.myPid() +
-                " pss_kb=" + android.os.Debug.getPss() +
-                " notification=" + notificationStateForLog()
-        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!GuideAccessibilityService.isEnabled(this)) {
-            GuideAccessibilityLifecycleLog.record(this, "keepalive:start_without_accessibility")
+        val userActivated = AccessibilityUserActivation.isActivated(this)
+        val accessibilityEnabled = GuideAccessibilityService.isEnabled(this)
+        if (!userActivated || !accessibilityEnabled) {
+            val activationCleared = if (userActivated && !accessibilityEnabled) {
+                AccessibilityUserActivation.setActivated(this, false)
+            } else {
+                false
+            }
+            GuideAccessibilityLifecycleLog.record(
+                this,
+                "keepalive:start_rejected user_activated=$userActivated" +
+                    " accessibility_enabled=$accessibilityEnabled activation_cleared=$activationCleared"
+            )
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
-        GuideAccessibilityLifecycleLog.record(this, "keepalive:onStartCommand")
+        if (!foregroundStarted) {
+            ensureNotificationChannel()
+            startAsForeground()
+        }
+        GuideAccessibilityLifecycleLog.record(this, "keepalive:onStartCommand user_activated=true")
         handler.removeCallbacks(monitor)
         handler.post(monitor)
         return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        GuideAccessibilityLifecycleLog.record(this, "keepalive:onTaskRemoved")
-        // The task swipe must not stop the :a11y foreground service. Reconcile immediately in
-        // case System UI also dismissed the notification while removing the launcher task.
+        val accessibilityEnabled = GuideAccessibilityService.isEnabled(this)
+        val userActivated = AccessibilityUserActivation.isActivated(this)
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "keepalive:onTaskRemoved user_activated=$userActivated accessibility_enabled=$accessibilityEnabled"
+        )
+        // Removing the launcher task is not a user request to stop the feature. Keep the
+        // foreground service alive while both explicit activation and system authorization hold.
+        if (!accessibilityEnabled) {
+            val cleared = AccessibilityUserActivation.setActivated(this, false)
+            GuideAccessibilityLifecycleLog.record(this, "keepalive:task_removed_permission_disabled activation_cleared=$cleared")
+        }
+        if (!userActivated || !accessibilityEnabled) {
+            stopSelf()
+            super.onTaskRemoved(rootIntent)
+            return
+        }
         refreshForegroundNotification("task_removed")
         handler.removeCallbacks(monitor)
         handler.postDelayed(monitor, MONITOR_INTERVAL_MS)
@@ -201,6 +255,7 @@ class AccessibilityKeepAliveService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundStarted = true
             lastConnected = connected
             GuideAccessibilityLifecycleLog.record(this, "keepalive:foreground_started " + notificationStateForLog())
         } catch (error: Exception) {
@@ -250,12 +305,6 @@ class AccessibilityKeepAliveService : Service() {
             setSound(null, null)
         }
         manager.createNotificationChannel(channel)
-        GuideAccessibilityLifecycleLog.record(
-            this,
-            "keepalive:channel_created id=$CHANNEL_ID importance=$importance" +
-                " legacy_importance=${legacyChannel?.importance ?: -1}" +
-                " legacy_user_set_importance=${legacyChannel?.hasUserSetImportance() ?: false}"
-        )
     }
 
     private fun notificationManager(): NotificationManager =
@@ -347,6 +396,7 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("manufacturer=" + android.os.Build.MANUFACTURER.take(80))
         output.appendLine("device=" + android.os.Build.DEVICE.take(80))
         output.appendLine("accessibility_authorized=" + GuideAccessibilityService.isEnabled(context))
+        output.appendLine("user_activated=" + AccessibilityUserActivation.isActivated(context))
         output.appendLine("accessibility_service_process=" + context.packageName + ":a11y")
         output.appendLine("service_instance_state=see a11y lifecycle entries below")
         output.appendLine("diagnostic_export_process_pid=" + Process.myPid())

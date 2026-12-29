@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.guide.assistant.accessibility.AccessibilityKeepAliveService
+import app.guide.assistant.accessibility.AccessibilityUserActivation
 import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.accessibility.GuideAccessibilityService
@@ -128,9 +129,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+
+        // Launching Guide is the explicit user action that activates background phone operation
+        // for this installation. On a first run (permission not granted yet), remember the user's
+        // intent but do not start anything until Android confirms accessibility is enabled.
+        val accessibilityWasPreviouslyGranted = getSharedPreferences(
+            "guide_permission_setup",
+            MODE_PRIVATE
+        ).getBoolean("accessibility_authorized_once", false)
+
         refreshPermissionStates()
+
+        // If accessibility was granted before but is now disabled, treat that as the user's
+        // request to turn the feature off. A fresh install has no such history, so its activation
+        // intent survives the trip to Android Settings where the user grants accessibility.
+        val shouldPersistActivation = accessibilitySystemEnabled.value ||
+            !accessibilityWasPreviouslyGranted
+        val activationPersisted = AccessibilityUserActivation.setActivated(
+            this,
+            shouldPersistActivation
+        )
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "main:user_activation active=$shouldPersistActivation persisted=$activationPersisted"
+        )
+
         accessibilityCheckRequest.intValue++
-        AccessibilityKeepAliveService.sync(this, accessibilitySystemEnabled.value)
+        AccessibilityKeepAliveService.sync(
+            this,
+            enabled = accessibilitySystemEnabled.value && activationPersisted
+        )
         if (accessibilitySystemEnabled.value) {
             accessibilityBridgeClient.bind()
         } else {

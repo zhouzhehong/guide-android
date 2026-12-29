@@ -159,13 +159,17 @@ class GuideAccessibilityService : AccessibilityService() {
         activeService = this
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onServiceConnected")
 
-        // The Activity starts the foreground service while visible. Also make a best-effort
-        // start after Android reconnects the accessibility service while the Activity is
-        // absent, so a recovered :a11y process can restore its foreground-service status.
-        // Android 12+ may reject background FGS starts; sync() records that failure and this
-        // callback must never interfere with the system-managed accessibility connection.
-        if (isEnabled(this)) {
+        // Android owns this service's lifecycle and may bind/rebind it after reboot or
+        // process recreation. Honor that system connection. Restore the keepalive only when
+        // Guide was explicitly activated before and the user authorization is still enabled.
+        if (isEnabled(this) && AccessibilityUserActivation.isActivated(this)) {
             AccessibilityKeepAliveService.sync(this, enabled = true)
+        } else {
+            GuideAccessibilityLifecycleLog.record(
+                this,
+                "accessibility:keepalive_start_skipped user_activated=" +
+                    AccessibilityUserActivation.isActivated(this)
+            )
         }
     }
 
@@ -180,6 +184,17 @@ class GuideAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onUnbind")
         if (activeService === this) activeService = null
+
+        // Revoking the system accessibility permission is the explicit stop action for this
+        // feature. Clear activation so a later system rebind cannot silently reactivate it.
+        if (!isEnabled(this)) {
+            val cleared = AccessibilityUserActivation.setActivated(this, false)
+            GuideAccessibilityLifecycleLog.record(
+                this,
+                "accessibility:user_permission_revoked activation_cleared=$cleared"
+            )
+            AccessibilityKeepAliveService.sync(this, enabled = false)
+        }
         return super.onUnbind(intent)
     }
 
