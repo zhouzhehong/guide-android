@@ -3,9 +3,6 @@ package app.guide.assistant.model
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.app.NotificationManager
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -48,7 +45,6 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
     var installed by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(ModelDownloadStatus.read(context)) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var liveUpdateAllowed by remember { mutableStateOf(canPostLiveUpdates(context)) }
 
     fun enqueueDownload() {
         try {
@@ -97,7 +93,6 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
         while (!installed) {
             delay(800L)
             snapshot = ModelDownloadStatus.read(context)
-            liveUpdateAllowed = canPostLiveUpdates(context)
             if (snapshot.status == ModelDownloadStatus.COMPLETED) {
                 installed = withContext(Dispatchers.IO) { installer.isInstalled() }
             }
@@ -181,33 +176,15 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
                     )
                 }
 
-                if (Build.VERSION.SDK_INT >= 36 && !liveUpdateAllowed) {
+                if (Build.VERSION.SDK_INT >= 36) {
                     Text(
-                        if (isChinese) "通知栏进度仍可显示。开启系统“实时通知”权限后，才可申请显示锁屏实时卡片和状态栏胶囊。"
-                        else "Progress remains available in notifications. Enable Live Updates to allow lock-screen cards and status-bar chips.",
+                        if (isChinese) "通知和锁屏实时进度统一在“设置 → 通知与实时进度”中管理。"
+                        else "Manage notifications and lock-screen Live Updates together in Settings.",
                         color = muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
-                    TextButton(onClick = {
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                }
-                            )
-                        }
-                    }) {
-                        Text(
-                            if (isChinese) "开启锁屏实时通知" else "Enable Live Updates",
-                            color = neutral
-                        )
-                    }
-                }
-            }
+                }            }
         },
         confirmButton = {
             if (!installed && !checking) {
@@ -251,11 +228,4 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
         containerColor = Color.White,
         shape = RoundedCornerShape(22.dp)
     )
-}
-
-
-private fun canPostLiveUpdates(context: android.content.Context): Boolean {
-    if (Build.VERSION.SDK_INT < 36) return false
-    return context.getSystemService(NotificationManager::class.java)
-        ?.canPostPromotedNotifications() == true
 }
