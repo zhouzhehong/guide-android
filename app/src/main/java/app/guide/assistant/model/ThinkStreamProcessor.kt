@@ -1,11 +1,13 @@
 package app.guide.assistant.model
 
 /**
- * Incrementally separates Qwen-style thinking tags from the user-visible answer.
+ * Separates Qwen-style reasoning from its visible answer while streaming.
  *
- * It accepts both complete <think>...</think> blocks and Qwen streams that omit
- * the opening <think> tag and emit only </think>. A small suffix buffer protects
- * against either tag being split across adjacent native UTF-8 callbacks.
+ * Supports explicit <think>...</think> blocks and Qwen streams that omit the opening
+ * tag but retain </think>. For an ambiguous untagged prefix, text is provisionally
+ * streamed into the collapsible reasoning area. If no closing tag arrives by EOS, it
+ * is reclassified as an ordinary answer. This prevents reasoning from flashing into
+ * the answer body while keeping the in-progress reasoning UI live.
  */
 class ThinkStreamProcessor {
     companion object {
@@ -17,8 +19,9 @@ class ThinkStreamProcessor {
     val thinkingStringBuilder = StringBuilder()
     val normalStringBuilder = StringBuilder()
 
-    private val pendingTextBuffer = StringBuilder()
     private val splitTagTailBuffer = StringBuilder()
+    private var implicitReasoningCandidate = false
+    private var hasFinishedThinking = false
 
     var isThinking: Boolean = false
         private set
@@ -32,27 +35,37 @@ class ThinkStreamProcessor {
     val thinkTimeMs: Long
         get() = thinkTime
 
+    /** True while a no-opening-tag Qwen prefix is being held provisionally as reasoning. */
+    val hasPendingReasoningPrelude: Boolean
+        get() = implicitReasoningCandidate
+
     fun begin() {
         thinkingStringBuilder.clear()
         normalStringBuilder.clear()
-        pendingTextBuffer.clear()
         splitTagTailBuffer.clear()
+        implicitReasoningCandidate = false
+        hasFinishedThinking = false
         isThinking = false
         generateBeginTime = System.currentTimeMillis()
         thinkTime = -1L
     }
 
-    /**
-     * Feed one UTF-8-decoded chunk. A null chunk is the native end-of-stream marker.
-     */
+    /** Feed one UTF-8-decoded chunk. A null chunk marks native end-of-stream. */
     fun process(chunk: String?) {
         if (chunk == null) {
             if (splitTagTailBuffer.isNotEmpty()) {
                 processText(splitTagTailBuffer.toString())
                 splitTagTailBuffer.clear()
             }
-            pendingTextBuffer.clear()
-            if (isThinking) {
+            if (implicitReasoningCandidate) {
+                // No closing think tag ever arrived: this was an ordinary untagged answer.
+                normalStringBuilder.append(thinkingStringBuilder)
+                thinkingStringBuilder.clear()
+                implicitReasoningCandidate = false
+                isThinking = false
+            } else if (isThinking) {
+                // An explicit opening tag establishes that the current stream is reasoning,
+                // even if the model omitted its closing tag.
                 finishThinking()
             }
             return
@@ -90,8 +103,19 @@ class ThinkStreamProcessor {
         var rest = value
         while (rest.isNotEmpty()) {
             if (isThinking) {
+                val openIndex = if (implicitReasoningCandidate) rest.indexOf(THINK_OPEN) else -1
                 val closeIndex = rest.indexOf(THINK_CLOSE)
-                if (closeIndex >= 0) {
+                if (openIndex >= 0 && (closeIndex < 0 || openIndex < closeIndex)) {
+                    // A delayed explicit opening tag means the provisional prefix was body text.
+                    normalStringBuilder.append(thinkingStringBuilder)
+                    thinkingStringBuilder.clear()
+                    implicitReasoningCandidate = false
+                    isThinking = false
+                    if (openIndex > 0) normalStringBuilder.append(rest, 0, openIndex)
+                    isThinking = true
+                    hasFinishedThinking = false
+                    rest = rest.substring(openIndex + THINK_OPEN.length)
+                } else if (closeIndex >= 0) {
                     if (closeIndex > 0) {
                         thinkingStringBuilder.append(rest, 0, closeIndex)
                     }
@@ -107,35 +131,41 @@ class ThinkStreamProcessor {
 
                 when {
                     openIndex >= 0 && (closeIndex < 0 || openIndex < closeIndex) -> {
+                        // An explicit open tag proves any preceding provisional prefix was body text.
+                        if (implicitReasoningCandidate) {
+                            normalStringBuilder.append(thinkingStringBuilder)
+                            thinkingStringBuilder.clear()
+                            implicitReasoningCandidate = false
+                        }
                         if (openIndex > 0) {
                             normalStringBuilder.append(rest, 0, openIndex)
                         }
-                        // Text preceding an explicit open tag is definitely final output.
-                        pendingTextBuffer.clear()
                         isThinking = true
+                        hasFinishedThinking = false
                         rest = rest.substring(openIndex + THINK_OPEN.length)
                     }
 
                     closeIndex >= 0 -> {
-                        val textBeforeClose = rest.substring(0, closeIndex)
-                        val rollbackLength = pendingTextBuffer.length
-                        if (rollbackLength > 0 && normalStringBuilder.length >= rollbackLength) {
-                            normalStringBuilder.delete(
-                                normalStringBuilder.length - rollbackLength,
-                                normalStringBuilder.length
-                            )
+                        // No opening tag: Qwen's prefix before this close tag is reasoning.
+                        if (closeIndex > 0) {
+                            thinkingStringBuilder.append(rest, 0, closeIndex)
+                            implicitReasoningCandidate = true
                         }
-                        // Some Qwen 3.5 streams start with reasoning and omit <think>.
-                        thinkingStringBuilder.append(pendingTextBuffer)
-                        thinkingStringBuilder.append(textBeforeClose)
-                        pendingTextBuffer.clear()
+                        isThinking = true
                         finishThinking()
                         rest = rest.substring(closeIndex + THINK_CLOSE.length)
                     }
 
-                    else -> {
+                    hasFinishedThinking -> {
                         normalStringBuilder.append(rest)
-                        pendingTextBuffer.append(rest)
+                        return
+                    }
+
+                    else -> {
+                        // Ambiguous prefix: stream provisionally into the collapsible thought UI.
+                        thinkingStringBuilder.append(rest)
+                        implicitReasoningCandidate = true
+                        isThinking = true
                         return
                     }
                 }
@@ -145,6 +175,8 @@ class ThinkStreamProcessor {
 
     private fun finishThinking() {
         isThinking = false
+        implicitReasoningCandidate = false
+        hasFinishedThinking = true
         if (thinkTime < 0L) {
             thinkTime = (System.currentTimeMillis() - generateBeginTime).coerceAtLeast(0L)
         }

@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +27,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,8 +49,11 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.res.painterResource
 import app.guide.assistant.R
+import app.guide.assistant.chat.ChatSession
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,12 +116,9 @@ data class ConversationMessage(
 
 @Composable
 internal fun GuideTopBar(
-    onMenuModel: () -> Unit,
-    onNewChat: () -> Unit,
-    onExportDiagnostics: () -> Unit
+    onOpenSidebar: () -> Unit,
+    title: String = "指南"
 ) {
-    var menuExpanded by rememberSaveable { mutableStateOf(false) }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -121,47 +126,20 @@ internal fun GuideTopBar(
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box {
-            GuideFluidSurface(
-                onClick = { menuExpanded = true },
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                color = GuideWhite,
-                border = BorderStroke(0.75.dp, GuideLine),
-                shadowElevation = 0.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Menu, contentDescription = "菜单", tint = GuideInk, modifier = Modifier.size(19.dp))
-                }
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("新建对话") },
-                    onClick = {
-                        menuExpanded = false
-                        onNewChat()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("模型管理") },
-                    onClick = {
-                        menuExpanded = false
-                        onMenuModel()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("导出诊断信息") },
-                    onClick = {
-                        menuExpanded = false
-                        onExportDiagnostics()
-                    }
-                )
+        GuideFluidSurface(
+            onClick = onOpenSidebar,
+            modifier = Modifier.size(44.dp),
+            shape = CircleShape,
+            color = GuideWhite,
+            border = BorderStroke(0.75.dp, GuideLine),
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Menu, contentDescription = "打开聊天记录", tint = GuideInk, modifier = Modifier.size(19.dp))
             }
         }
-
+        Spacer(Modifier.width(14.dp))
+        Text(title, color = GuideInk, fontSize = 16.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -343,7 +321,11 @@ internal fun GuideComposer(
 }
 
 @Composable
-internal fun GuideMessageItem(message: ConversationMessage) {
+internal fun GuideMessageItem(
+    message: ConversationMessage,
+    thinkingExpanded: Boolean,
+    onThinkingExpandedChange: (Boolean) -> Unit
+) {
     if (message.fromUser) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
@@ -363,7 +345,11 @@ internal fun GuideMessageItem(message: ConversationMessage) {
     } else {
         Column(Modifier.fillMaxWidth()) {
             if (message.processStatus != null) {
-                ThinkingTimelineSection(message)
+                ThinkingTimelineSection(
+                    message = message,
+                    expanded = thinkingExpanded,
+                    onExpandedChange = onThinkingExpandedChange
+                )
                 Spacer(Modifier.height(8.dp))
             }
             GuideMarkdown(message.text)
@@ -372,7 +358,11 @@ internal fun GuideMessageItem(message: ConversationMessage) {
 }
 
 @Composable
-private fun ThinkingTimelineSection(message: ConversationMessage) {
+private fun ThinkingTimelineSection(
+    message: ConversationMessage,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit
+) {
     val isRunning = message.processStatus == ConversationProcessStatus.THINKING
     if (!message.showThinking ||
         (!isRunning && message.thinkingText.isBlank() && message.timeline.isEmpty())
@@ -380,7 +370,6 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
         return
     }
 
-    var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     val isThinking = isRunning && message.thinkingFinishedTime < 0L
     val isFailed = message.processStatus == ConversationProcessStatus.FAILED
     val elapsedLabel = if (message.thinkingFinishedTime >= 0L) {
@@ -405,7 +394,7 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
 
     Column(Modifier.fillMaxWidth()) {
         GuideFluidSurface(
-            onClick = { expanded = !expanded },
+            onClick = { onExpandedChange(!expanded) },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
             color = Color.Transparent,
@@ -472,6 +461,14 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
                     .padding(start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                if (timelineItems.isEmpty() && isThinking) {
+                    Text(
+                        "正在接收思考过程…",
+                        color = GuideMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp
+                    )
+                }
                 timelineItems.forEach { item ->
                     when (item) {
                         is ThoughtTimelineItem.Thought -> {
@@ -484,9 +481,15 @@ private fun ThinkingTimelineSection(message: ConversationMessage) {
                                 )
                             }
                         }
-
                         is ThoughtTimelineItem.ToolStep -> ToolEventRow(item.event)
                     }
+                }
+                if (isRunning && timelineItems.isNotEmpty()) {
+                    Text(
+                        "仍在处理…",
+                        color = GuideMuted,
+                        fontSize = 10.sp
+                    )
                 }
             }
         }
@@ -549,6 +552,155 @@ private fun ToolEventRow(event: ToolExecutionEvent) {
 }
 
 @Composable
+internal fun GuideConversationSidebar(
+    sessions: List<ChatSession>,
+    selectedSessionId: String,
+    searchOpen: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectSession: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sessionsSnapshot = sessions.toList()
+    val filtered = remember(sessionsSnapshot, searchQuery) {
+        if (searchQuery.isBlank()) sessionsSnapshot
+        else sessionsSnapshot.filter { session ->
+            session.title.contains(searchQuery, ignoreCase = true) ||
+                session.messages.any { it.text.contains(searchQuery, ignoreCase = true) }
+        }
+    }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(GuideWhite)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
+    ) {
+        Text("聊天", color = GuideInk, fontSize = 25.sp, fontWeight = FontWeight.Medium)
+        if (searchOpen) {
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = GuideSoft
+            ) {
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 15.dp, vertical = 12.dp),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = GuideInk, fontSize = 14.sp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (searchQuery.isEmpty()) Text("搜索聊天记录", color = GuideMuted, fontSize = 14.sp)
+                            inner()
+                        }
+                    }
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (filtered.isEmpty()) {
+                item {
+                    Text(
+                        if (searchQuery.isBlank()) "还没有保存的对话" else "没有找到匹配的对话",
+                        color = GuideMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 18.dp, horizontal = 4.dp)
+                    )
+                }
+            }
+            items(filtered, key = { it.id }) { session ->
+                val selected = session.id == selectedSessionId
+                GuideFluidSurface(
+                    onClick = { onSelectSession(session.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (selected) GuideSoft else Color.Transparent,
+                    border = null,
+                    shadowElevation = 0.dp
+                ) {
+                    Text(
+                        session.title.ifBlank { "新对话" },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                        color = GuideInk,
+                        fontSize = 15.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            GuideFluidSurface(
+                onClick = onNewChat,
+                modifier = Modifier.weight(1.15f).height(54.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xFF202124),
+                border = null,
+                shadowElevation = 0.dp
+            ) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, tint = GuideWhite, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("新建", color = GuideWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = GuideSoft
+            ) {
+                Row(
+                    Modifier.height(54.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GuideFluidSurface(
+                        onClick = onToggleSearch,
+                        modifier = Modifier.size(46.dp),
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = null,
+                        shadowElevation = 0.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Search, contentDescription = "搜索", tint = GuideInk, modifier = Modifier.size(21.dp))
+                        }
+                    }
+                    GuideFluidSurface(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(46.dp),
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = null,
+                        shadowElevation = 0.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Settings, contentDescription = "设置", tint = GuideInk, modifier = Modifier.size(21.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GuideBottomNavigation(
     backdrop: Backdrop,
     selectedTab: Int,
@@ -579,6 +731,7 @@ internal fun GuideSettingsScreen(
     modelLabel: String,
     accessibilityEnabled: Boolean,
     accessibilityConnected: Boolean,
+    accessibilityStatusDetail: String = "",
     notificationGranted: Boolean,
     onModel: () -> Unit,
     onPermissions: () -> Unit,
@@ -598,7 +751,8 @@ internal fun GuideSettingsScreen(
         SettingsRow(
             "无障碍服务",
             when {
-                accessibilityConnected -> "已连接"
+                accessibilityStatusDetail.isNotBlank() -> accessibilityStatusDetail
+                accessibilityConnected -> "服务已连接"
                 accessibilityEnabled -> "系统已授权 · 服务未连接"
                 else -> "尚未开启"
             },

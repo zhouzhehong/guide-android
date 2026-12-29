@@ -10,10 +10,19 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.accessibilityservice.GestureDescription
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.graphics.Rect
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -95,6 +104,14 @@ data class AccessibilityWindowSnapshot(
  * Screenshot bytes are never written to files, MediaStore or shared storage.
  */
 class GuideAccessibilityService : AccessibilityService() {
+    private val gestureThread = HandlerThread("guide-a11y-gesture").apply { start() }
+    private val gestureHandler = Handler(gestureThread.looper)
+    private val glowHandler = Handler(Looper.getMainLooper())
+    private val glowLeaseExpiry = Runnable { setTaskGlow(false) }
+    private val foregroundWaiters = CopyOnWriteArrayList<(String?) -> Unit>()
+    private var edgeGlowOverlay: GuideEdgeGlowOverlay? = null
+    @Volatile private var taskGlowActive = false
+
     companion object {
         @Volatile private var activeService: GuideAccessibilityService? = null
 
@@ -170,7 +187,67 @@ class GuideAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Do not collect event text. Read the active node tree only when explicitly requested.
+        // Never collect event text. Only inspect windows while an app-handoff waiter exists.
+        if (event == null || foregroundWaiters.isEmpty()) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        ) return
+
+        // Do not treat the event's packageName as foreground proof: it may arrive
+        // before WindowManager publishes the target app's active window.
+        val foreground = currentForegroundPackage()
+        foregroundWaiters.forEach { waiter -> runCatching { waiter(foreground) } }
+    }
+
+    private fun currentForegroundPackage(): String? {
+        val currentWindows = runCatching { windows.sortedByDescending { it.layer } }.getOrDefault(emptyList())
+        val active = currentWindows.firstOrNull {
+            (it.isFocused || it.isActive) &&
+                (it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM)
+        } ?: currentWindows.firstOrNull {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION
+        }
+        return runCatching { active?.root?.packageName?.toString() }.getOrNull()
+            ?.takeIf(String::isNotBlank)
+    }
+
+    /**
+     * Wait for Android's actual foreground window to become [expectedPackage]. This is event-driven;
+     * it avoids racing inspectAndInteract against the asynchronous Activity task switch.
+     */
+    suspend fun awaitForegroundPackage(expectedPackage: String, timeoutMs: Long = 5_000L): Boolean {
+        if (expectedPackage.isBlank()) return false
+        if (currentForegroundPackage() == expectedPackage) return true
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { continuation ->
+                lateinit var waiter: (String?) -> Unit
+                waiter = { packageName ->
+                    if (packageName == expectedPackage && continuation.isActive) {
+                        foregroundWaiters.remove(waiter)
+                        continuation.resume(true)
+                    }
+                }
+                foregroundWaiters.add(waiter)
+                continuation.invokeOnCancellation { foregroundWaiters.remove(waiter) }
+                // Close the race between the first read and registering the listener.
+                waiter(currentForegroundPackage())
+            }
+        } == true
+    }
+
+    fun setTaskGlow(active: Boolean) {
+        taskGlowActive = active
+        glowHandler.removeCallbacks(glowLeaseExpiry)
+        if (active) {
+            val overlay = edgeGlowOverlay ?: GuideEdgeGlowOverlay(this).also { edgeGlowOverlay = it }
+            overlay.show()
+            // If the UI process dies before sending the matching stop command, do not
+            // leave the edge layer stuck on indefinitely.
+            glowHandler.postDelayed(glowLeaseExpiry, 120_000L)
+        } else {
+            edgeGlowOverlay?.hide()
+            edgeGlowOverlay = null
+        }
     }
 
     override fun onInterrupt() {
@@ -190,15 +267,44 @@ class GuideAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onDestroy")
+        setTaskGlow(false)
+        glowHandler.removeCallbacks(glowLeaseExpiry)
+        foregroundWaiters.clear()
+        gestureThread.quitSafely()
         if (activeService === this) activeService = null
         super.onDestroy()
     }
 
+    private fun activeWindowRoot(): AccessibilityNodeInfo? {
+        runCatching { rootInActiveWindow }
+            .getOrNull()
+            ?.takeIf { runCatching { it.isVisibleToUser && !it.packageName.isNullOrEmpty() }.getOrDefault(false) }
+            ?.let { return it }
+
+        val currentWindows = runCatching { windows.sortedByDescending { it.layer } }.getOrDefault(emptyList())
+        val ordered = currentWindows.filter {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM
+        }.sortedWith(
+            compareByDescending<AccessibilityWindowInfo> { it.isFocused }
+                .thenByDescending { it.isActive }
+                .thenByDescending { it.layer }
+        )
+        for (window in ordered) {
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            if (runCatching { root.isVisibleToUser && !root.packageName.isNullOrEmpty() }.getOrDefault(false)) {
+                return root
+            }
+        }
+        return null
+    }
+
     fun readActiveWindowSnapshot(): AccessibilityWindowSnapshot? {
-        val root = rootInActiveWindow ?: return null
-        val output = ArrayList<AccessibilityNodeSnapshot>(96)
-        collectNodes(root, "", 0, output)
-        return AccessibilityWindowSnapshot(root.packageName?.toString().orEmpty(), output)
+        val root = activeWindowRoot() ?: return null
+        return runCatching {
+            val output = ArrayList<AccessibilityNodeSnapshot>(256)
+            collectNodes(root, "", 0, output)
+            AccessibilityWindowSnapshot(root.packageName?.toString().orEmpty(), output)
+        }.getOrNull()
     }
 
     private fun collectNodes(
@@ -207,7 +313,7 @@ class GuideAccessibilityService : AccessibilityService() {
         depth: Int,
         output: MutableList<AccessibilityNodeSnapshot>
     ) {
-        if (depth > 16 || output.size >= 450 || !node.isVisibleToUser) return
+        if (depth > 48 || output.size >= 1_800 || !node.isVisibleToUser) return
 
         val password = node.isPassword
         val text = if (password) "" else node.text?.toString().orEmpty().take(240)
@@ -227,44 +333,123 @@ class GuideAccessibilityService : AccessibilityService() {
         }
 
         for (index in 0 until node.childCount) {
-            if (output.size >= 450) break
+            if (output.size >= 1_800) break
             val child = node.getChild(index) ?: continue
             val childPath = if (path.isEmpty()) index.toString() else "$path.$index"
             collectNodes(child, childPath, depth + 1, output)
         }
     }
 
-    fun performNodeAction(path: String, action: String, text: String? = null): Boolean {
-        val root = rootInActiveWindow ?: return false
-        var target = root
+    fun performNodeAction(
+        path: String,
+        action: String,
+        text: String? = null,
+        expectedPackage: String? = null
+    ): Boolean {
+        val root = activeWindowRoot() ?: return false
+        val actualPackage = root.packageName?.toString().orEmpty()
+        if (!expectedPackage.isNullOrBlank() && actualPackage != expectedPackage) return false
 
+        var target = root
         if (path.isNotBlank() && path != "root") {
             val parts = path.split('.')
             val indices = parts.mapNotNull(String::toIntOrNull)
-            if (indices.size != parts.size) return false
+            if (indices.size != parts.size || indices.any { it < 0 }) return false
             for (index in indices) target = target.getChild(index) ?: return false
         }
 
-        if (target.isPassword) return false
-        val label = (target.text?.toString().orEmpty() + " " +
-            target.contentDescription?.toString().orEmpty()).lowercase()
-        val protectedTerms = listOf(
-            "支付", "付款", "转账", "购买", "删除", "发送", "提交订单",
-            "pay", "payment", "transfer", "purchase", "delete", "send"
-        )
-        if (protectedTerms.any { label.contains(it) }) return false
+        if (!target.isVisibleToUser || !target.isEnabled || target.isPassword) return false
+
+        fun isProtected(node: AccessibilityNodeInfo): Boolean {
+            val label = (node.text?.toString().orEmpty() + " " +
+                node.contentDescription?.toString().orEmpty()).lowercase()
+            val protectedTerms = listOf(
+                "支付", "付款", "转账", "购买", "删除", "发送", "提交订单",
+                "pay", "payment", "transfer", "purchase", "delete", "send"
+            )
+            return node.isPassword || protectedTerms.any { label.contains(it) }
+        }
 
         return when (action.lowercase()) {
-            "click" -> target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            "long_click" -> target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
-            "scroll_forward" -> target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            "scroll_backward" -> target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            "click", "long_click" -> {
+                val nativeAction = if (action.equals("long_click", true)) {
+                    AccessibilityNodeInfo.ACTION_LONG_CLICK
+                } else {
+                    AccessibilityNodeInfo.ACTION_CLICK
+                }
+                if (isProtected(target)) {
+                    false
+                } else if (target.performAction(nativeAction)) {
+                    true
+                } else {
+                    // Many apps expose a text child inside a clickable row. Match the
+                    // visible ancestor before falling back to a coordinate gesture.
+                    var parent = target.parent
+                    var depth = 0
+                    var parentAccepted = false
+                    while (parent != null && depth < 4) {
+                        if (parent.isVisibleToUser && parent.isEnabled && !isProtected(parent) &&
+                            (if (nativeAction == AccessibilityNodeInfo.ACTION_LONG_CLICK) parent.isLongClickable else parent.isClickable)
+                        ) {
+                            if (parent.performAction(nativeAction)) {
+                                parentAccepted = true
+                                break
+                            }
+                        }
+                        parent = parent.parent
+                        depth++
+                    }
+                    if (parentAccepted) {
+                        true
+                    } else {
+                        val bounds = Rect().also(target::getBoundsInScreen)
+                        if (bounds.isEmpty) false
+                        else {
+                            val gesture = buildTapGesture(
+                                bounds.exactCenterX(),
+                                bounds.exactCenterY(),
+                                nativeAction == AccessibilityNodeInfo.ACTION_LONG_CLICK
+                            ) ?: return false
+                            dispatchGestureAndWait(gesture, if (nativeAction == AccessibilityNodeInfo.ACTION_LONG_CLICK) 900L else 120L)
+                        }
+                    }
+                }
+            }
+            "scroll_forward", "scroll_backward" -> {
+                val nativeAction = if (action.equals("scroll_backward", true)) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                } else {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                }
+                if (target.isScrollable && target.performAction(nativeAction)) {
+                    true
+                } else {
+                    val bounds = Rect().also(target::getBoundsInScreen)
+                    if (bounds.width() < 24 || bounds.height() < 48) false
+                    else {
+                        val centerX = bounds.exactCenterX()
+                        val fromY = if (nativeAction == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
+                            bounds.bottom - bounds.height() * 0.2f
+                        } else {
+                            bounds.top + bounds.height() * 0.2f
+                        }
+                        val toY = if (nativeAction == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
+                            bounds.top + bounds.height() * 0.2f
+                        } else {
+                            bounds.bottom - bounds.height() * 0.2f
+                        }
+                        val gesture = buildSwipeGesture(centerX, fromY, centerX, toY, 350L) ?: return false
+                        dispatchGestureAndWait(gesture, 350L)
+                    }
+                }
+            }
             "set_text" -> {
-                if (!target.isEditable || text == null) false
+                if (!target.isEditable || text == null || isProtected(target)) false
                 else {
                     val args = Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
                     }
+                    target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
             }
@@ -274,48 +459,101 @@ class GuideAccessibilityService : AccessibilityService() {
 
     fun performGlobalBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
-    fun performTap(x: Float, y: Float): Boolean {
+    private fun buildTapGesture(x: Float, y: Float, long: Boolean): GestureDescription? {
         val metrics = resources.displayMetrics
-        if (x !in 0f..metrics.widthPixels.toFloat() ||
+        if (!x.isFinite() || !y.isFinite() ||
+            x !in 0f..metrics.widthPixels.toFloat() ||
             y !in 0f..metrics.heightPixels.toFloat()
-        ) return false
+        ) return null
         val path = Path().apply { moveTo(x, y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 90))
+        val duration = if (long) 900L else 90L
+        return GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
             .build()
-        return dispatchGesture(gesture, null, null)
     }
 
-    fun performSwipe(
+    private fun buildSwipeGesture(
         startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long
-    ): Boolean {
+    ): GestureDescription? {
         val metrics = resources.displayMetrics
         val maxX = metrics.widthPixels.toFloat()
         val maxY = metrics.heightPixels.toFloat()
-        val coordinates = listOf(startX, startY, endX, endY)
-        if (coordinates.any { !it.isFinite() } ||
+        val points = listOf(startX, startY, endX, endY)
+        if (points.any { !it.isFinite() } ||
             startX !in 0f..maxX || endX !in 0f..maxX ||
             startY !in 0f..maxY || endY !in 0f..maxY
-        ) return false
-        val path = Path().apply {
-            moveTo(startX, startY)
-            lineTo(endX, endY)
-        }
-        val gesture = GestureDescription.Builder()
-            .addStroke(
-                GestureDescription.StrokeDescription(
-                    path, 0, durationMs.coerceIn(120L, 1_500L)
-                )
-            )
+        ) return null
+        val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
+        return GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(120L, 1_500L)))
             .build()
-        return dispatchGesture(gesture, null, null)
+    }
+
+    private fun dispatchGestureAndWait(gesture: GestureDescription, durationMs: Long): Boolean {
+        edgeGlowOverlay?.setHidden(true)
+        try {
+            val latch = CountDownLatch(1)
+            var completed = false
+            val accepted = dispatchGesture(
+                gesture,
+                object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        completed = true
+                        latch.countDown()
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        latch.countDown()
+                    }
+                },
+                gestureHandler
+            )
+            if (!accepted) return false
+            return try {
+                latch.await(durationMs + 1_800L, TimeUnit.MILLISECONDS) && completed
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+        } finally {
+            edgeGlowOverlay?.setHidden(!taskGlowActive)
+        }
+    }
+
+    private fun foregroundMatches(expectedPackage: String?): Boolean {
+        if (expectedPackage.isNullOrBlank()) return true
+        val currentPackage = activeWindowRoot()?.packageName?.toString()
+        return currentPackage == expectedPackage
+    }
+
+    fun performTap(x: Float, y: Float, expectedPackage: String? = null): Boolean {
+        if (!foregroundMatches(expectedPackage)) return false
+        val gesture = buildTapGesture(x, y, long = false) ?: return false
+        return dispatchGestureAndWait(gesture, 120L)
+    }
+
+    fun performSwipe(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        durationMs: Long,
+        expectedPackage: String? = null
+    ): Boolean {
+        if (!foregroundMatches(expectedPackage)) return false
+        val gesture = buildSwipeGesture(startX, startY, endX, endY, durationMs) ?: return false
+        return dispatchGestureAndWait(gesture, durationMs.coerceIn(120L, 1_500L))
     }
 
     /**
      * The image exists as a RAM byte array only. It is zero-filled after the consumer returns.
      */
     suspend fun <T> withEphemeralScreenshot(consumer: suspend (ByteArray) -> T): T? {
-        val bytes = withTimeoutOrNull(10_000L) { captureScreenshotBytes() } ?: return null
+        edgeGlowOverlay?.setHidden(true)
+        val bytes = try {
+            withTimeoutOrNull(10_000L) { captureScreenshotBytes() }
+        } finally {
+            edgeGlowOverlay?.setHidden(!taskGlowActive)
+        } ?: return null
         return try {
             consumer(bytes)
         } finally {

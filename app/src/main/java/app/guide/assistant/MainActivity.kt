@@ -11,10 +11,14 @@ import android.provider.Settings
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +33,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -62,7 +71,10 @@ import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.chat.ChatHistoryStore
+import app.guide.assistant.chat.ChatSession
 import app.guide.assistant.model.ModelManagerDialog
+import app.guide.assistant.notify.GuideTaskProgressNotification
 import app.guide.assistant.model.ModelScopeModelInstaller
 import app.guide.assistant.model.MnnLocalEngine
 import app.guide.assistant.model.ThinkStreamProcessor
@@ -78,6 +90,7 @@ import app.guide.assistant.ui.GuideComposer
 import app.guide.assistant.ui.GuideEmptyState
 import app.guide.assistant.ui.GuideInfoDialog
 import app.guide.assistant.ui.GuideMessageItem
+import app.guide.assistant.ui.GuideConversationSidebar
 import app.guide.assistant.ui.ThoughtTimelineItem
 import app.guide.assistant.ui.GuideSettingsScreen
 import app.guide.assistant.ui.GuideTopBar
@@ -92,6 +105,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 private val GuideBackground = Color(0xFFFFFFFF)
@@ -298,17 +312,36 @@ private fun GuideRoot(
         mutableStateOf(onboardingPrefs.getBoolean("notification_prompt_attempted", false))
     }
     var accessibilityConnected by remember { mutableStateOf(false) }
+    var accessibilityCapabilityStatus by remember { mutableStateOf("正在检查无障碍能力…") }
     var manualAccessibilityCheck by remember { mutableIntStateOf(0) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSidebar by rememberSaveable { mutableStateOf(false) }
+    var sidebarSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var sidebarSearchQuery by rememberSaveable { mutableStateOf("") }
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogBody by remember { mutableStateOf("") }
-    var nextMessageId by remember { mutableLongStateOf(1L) }
-    val messages = remember { mutableStateListOf<ConversationMessage>() }
+    val chatHistoryStore = remember { ChatHistoryStore(appContext) }
+    val restoredSessions = remember { chatHistoryStore.load() }
+    val sessions = remember {
+        mutableStateListOf<ChatSession>().apply { addAll(restoredSessions) }
+    }
+    var activeSessionId by rememberSaveable {
+        mutableStateOf(restoredSessions.firstOrNull()?.id.orEmpty())
+    }
+    val restoredActiveMessages = restoredSessions.firstOrNull { it.id == activeSessionId }?.messages.orEmpty()
+    var nextMessageId by rememberSaveable {
+        mutableLongStateOf((restoredSessions.flatMap { it.messages }.maxOfOrNull { it.id } ?: 0L) + 1L)
+    }
+    val messages = remember {
+        mutableStateListOf<ConversationMessage>().apply { addAll(restoredActiveMessages) }
+    }
+    val thinkingExpansion = remember { mutableStateMapOf<Long, Boolean>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
     val stopGenerationRequested = remember { AtomicBoolean(false) }
+    val accessibilityGlowActive = remember { AtomicBoolean(false) }
     val actionDispatcher = remember(activityContext, accessibilityBridgeClient) {
         GuideActionDispatcher(activityContext, accessibilityBridgeClient)
     }
@@ -328,9 +361,26 @@ private fun GuideRoot(
         accessibilityCheckRequest,
         manualAccessibilityCheck
     ) {
-        accessibilityConnected = accessibilitySetupComplete &&
-            accessibilitySystemEnabled &&
-            accessibilityBridgeClient.isServiceConnected()
+        val status = if (accessibilitySetupComplete && accessibilitySystemEnabled) {
+            accessibilityBridgeClient.getStatus()
+        } else {
+            null
+        }
+        accessibilityConnected = status?.let { it.connected && it.readableNodeCount > 0 } == true
+        accessibilityCapabilityStatus = when {
+            !accessibilitySetupComplete || !accessibilitySystemEnabled ->
+                "无障碍尚未授权或已在系统设置中关闭。"
+            status == null ->
+                "暂时无法读取无障碍服务状态；请检查后重试。"
+            !status.connected ->
+                "系统仍保留无障碍授权，但服务实例尚未连接。"
+            status.readableNodeCount <= 0 ->
+                "服务已连接，但当前窗口没有读取到节点；截图只会作为最后备用方式。"
+            !status.gesturesAvailable ->
+                "节点读取正常（${status.readableNodeCount} 个节点），系统手势能力未报告可用；仍优先尝试节点动作。"
+            else ->
+                "节点读取正常（${status.readableNodeCount} 个节点），手势能力可用。"
+        }
     }
 
     LaunchedEffect(accessibilitySetupComplete, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
@@ -358,11 +408,49 @@ private fun GuideRoot(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            engineState.value?.close()
-            engineState.value = null
+    fun saveActiveSession() {
+        if (messages.isEmpty()) return
+        if (activeSessionId.isBlank()) activeSessionId = UUID.randomUUID().toString()
+        val firstPrompt = messages.firstOrNull { it.fromUser }?.text.orEmpty()
+        val session = ChatSession(
+            id = activeSessionId,
+            title = firstPrompt.lineSequence().firstOrNull()?.take(42)?.ifBlank { "新对话" } ?: "新对话",
+            updatedAt = System.currentTimeMillis(),
+            messages = messages.toList()
+        )
+        val index = sessions.indexOfFirst { it.id == session.id }
+        if (index >= 0) sessions[index] = session else sessions.add(0, session)
+        sessions.sortByDescending { it.updatedAt }
+        chatHistoryStore.saveDebounced(sessions.toList())
+    }
+
+    fun beginNewChat() {
+        if (generating) return
+        saveActiveSession()
+        messages.clear()
+        thinkingExpansion.clear()
+        input = ""
+        activeSessionId = UUID.randomUUID().toString()
+        selectedTab = 0
+        showSidebar = false
+        scope.launch { listState.scrollToItem(0) }
+    }
+
+    fun selectChatSession(sessionId: String) {
+        if (generating || sessionId == activeSessionId) {
+            showSidebar = false
+            return
         }
+        saveActiveSession()
+        val session = sessions.firstOrNull { it.id == sessionId } ?: return
+        activeSessionId = session.id
+        messages.clear()
+        messages.addAll(session.messages)
+        thinkingExpansion.clear()
+        input = ""
+        selectedTab = 0
+        showSidebar = false
+        scope.launch { listState.scrollToItem(0) }
     }
 
     fun updateAssistantMessage(
@@ -370,7 +458,14 @@ private fun GuideRoot(
         transform: (ConversationMessage) -> ConversationMessage
     ) {
         val index = messages.indexOfFirst { it.id == messageId }
-        if (index >= 0) messages[index] = transform(messages[index])
+        if (index >= 0) {
+            messages[index] = transform(messages[index])
+            saveActiveSession()
+            val status = messages[index].processSummary
+            if (generating && status.isNotBlank()) {
+                GuideTaskProgressNotification.update(activityContext, status)
+            }
+        }
     }
 
     fun createTimeline(
@@ -381,6 +476,15 @@ private fun GuideRoot(
             add(ThoughtTimelineItem.Thought(thinkingText))
         }
         toolEvents.forEach { add(ThoughtTimelineItem.ToolStep(it)) }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveActiveSession()
+            chatHistoryStore.flush()
+            engineState.value?.close()
+            engineState.value = null
+        }
     }
 
     fun appendToolEvent(messageId: Long, event: ToolExecutionEvent) {
@@ -408,6 +512,7 @@ private fun GuideRoot(
         if (userText.isEmpty() || generating || selectedTab != 0) return
 
         stopGenerationRequested.set(false)
+        if (activeSessionId.isBlank()) activeSessionId = UUID.randomUUID().toString()
         input = ""
         while (messages.size > MAX_RETAINED_MESSAGES - 2) {
             messages.removeAt(0)
@@ -425,6 +530,9 @@ private fun GuideRoot(
             )
         )
         generating = true
+        saveActiveSession()
+        GuideTaskProgressNotification.start(activityContext, "正在分析请求…")
+        accessibilityGlowActive.set(false)
 
         scope.launch {
             try {
@@ -473,7 +581,10 @@ private fun GuideRoot(
                                         thinkingText = thinkingText,
                                         thinkingFinishedTime = streamProcessor.thinkTimeMs,
                                         timeline = createTimeline(thinkingText, current.toolEvents),
-                                        processSummary = if (streamProcessor.isThinking) {
+                                        processSummary = if (
+                                            streamProcessor.isThinking ||
+                                            streamProcessor.hasPendingReasoningPrelude
+                                        ) {
                                             "正在生成思考摘要。"
                                         } else {
                                             "正在生成最终回复。"
@@ -495,6 +606,12 @@ private fun GuideRoot(
                             activeEngine,
                             onToolEvent = { event ->
                                 appendToolEvent(assistantMessageId, event)
+                                if (event.toolName == "手机界面操作") {
+                                    val shouldGlow = event.status == ToolEventStatus.RUNNING
+                                    if (accessibilityGlowActive.getAndSet(shouldGlow) != shouldGlow) {
+                                        scope.launch { accessibilityBridgeClient.setTaskGlow(shouldGlow) }
+                                    }
+                                }
                                 updateAssistantMessage(assistantMessageId) { current ->
                                     current.copy(
                                         processSummary = if (event.status == ToolEventStatus.RUNNING) {
@@ -567,6 +684,14 @@ private fun GuideRoot(
                 engineState.value = null
             } finally {
                 generating = false
+                GuideTaskProgressNotification.finish(
+                    activityContext,
+                    if (stopGenerationRequested.get()) "已按请求停止" else "本轮已结束"
+                )
+                if (accessibilityGlowActive.getAndSet(false)) {
+                    accessibilityBridgeClient.setTaskGlow(false)
+                }
+                saveActiveSession()
                 if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
             }
         }
@@ -607,7 +732,28 @@ private fun GuideRoot(
         return
     }
 
-    Surface(Modifier.fillMaxSize(), color = GuideBackground) {
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val sidebarWidth = (screenWidth * 0.78f).coerceAtMost(420.dp)
+    val drawerOffset by animateDpAsState(
+        targetValue = if (showSidebar) sidebarWidth else 0.dp,
+        animationSpec = spring(stiffness = 430f),
+        label = "guide-sidebar-slide"
+    )
+    BackHandler(showSidebar) { showSidebar = false }
+
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationX = drawerOffset.toPx()
+                val progress = (drawerOffset.value / sidebarWidth.value).coerceIn(0f, 1f)
+                scaleX = 1f - progress * 0.035f
+                scaleY = 1f - progress * 0.02f
+                shape = RoundedCornerShape(26.dp)
+                clip = progress > 0f
+            },
+        color = GuideBackground
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -616,14 +762,11 @@ private fun GuideRoot(
         ) {
             Column(Modifier.fillMaxSize()) {
                 GuideTopBar(
-                    onMenuModel = { showModel = true },
-                    onNewChat = {
-                        if (!generating) {
-                            messages.clear()
-                            selectedTab = 0
-                        }
+                    onOpenSidebar = {
+                        saveActiveSession()
+                        showSidebar = true
                     },
-                    onExportDiagnostics = onExportDiagnostics
+                    title = "指南"
                 )
 
                 if (selectedTab == 0) {
@@ -635,11 +778,7 @@ private fun GuideRoot(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             androidx.compose.material3.Text(
-                                if (accessibilitySystemEnabled) {
-                                    "系统授权仍开启，但无障碍服务实例暂未连接。"
-                                } else {
-                                    "Android 当前未确认无障碍授权处于开启状态。"
-                                },
+                                accessibilityCapabilityStatus,
                                 color = GuideForeground,
                                 fontSize = 11.sp,
                                 modifier = Modifier.weight(1f)
@@ -673,7 +812,13 @@ private fun GuideRoot(
                             verticalArrangement = Arrangement.spacedBy(20.dp)
                         ) {
                             items(messages, key = { it.id }) { message ->
-                                GuideMessageItem(message)
+                                GuideMessageItem(
+                                    message = message,
+                                    thinkingExpanded = thinkingExpansion[message.id] == true,
+                                    onThinkingExpandedChange = { expanded ->
+                                        thinkingExpansion[message.id] = expanded
+                                    }
+                                )
                             }
                         }
                     }
@@ -703,6 +848,7 @@ private fun GuideRoot(
                         modelLabel = "本地 Qwen 模型",
                         accessibilityEnabled = accessibilitySystemEnabled,
                         accessibilityConnected = accessibilityConnected,
+                        accessibilityStatusDetail = accessibilityCapabilityStatus,
                         notificationGranted = notificationGranted,
                         onModel = { showModel = true },
                         onPermissions = { showPermissionSetup = true },
@@ -738,6 +884,46 @@ private fun GuideRoot(
             }
         }
     }
+
+    if (drawerOffset > 0.dp) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.30f))
+                .graphicsLayer { alpha = (drawerOffset.value / sidebarWidth.value).coerceIn(0f, 1f) }
+                .clickable { showSidebar = false }
+        )
+    }
+
+    Box(
+        Modifier
+            .width(sidebarWidth)
+            .fillMaxSize()
+            .graphicsLayer { translationX = (drawerOffset - sidebarWidth).toPx() }
+    ) {
+        GuideConversationSidebar(
+            sessions = sessions,
+            selectedSessionId = activeSessionId,
+            searchOpen = sidebarSearchOpen,
+            searchQuery = sidebarSearchQuery,
+            onSearchQueryChange = { sidebarSearchQuery = it },
+            onSelectSession = ::selectChatSession,
+            onNewChat = {
+                sidebarSearchOpen = false
+                sidebarSearchQuery = ""
+                beginNewChat()
+            },
+            onToggleSearch = {
+                sidebarSearchOpen = !sidebarSearchOpen
+                if (!sidebarSearchOpen) sidebarSearchQuery = ""
+            },
+            onOpenSettings = {
+                selectedTab = 1
+                showSidebar = false
+            }
+        )
+    }
+
 
     if (showModel) {
         ModelManagerDialog(
