@@ -175,15 +175,9 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     override fun onCreate() {
+        // Keep creation intentionally lightweight. The foreground-eligibility checks and
+        // startForeground() happen immediately in onStartCommand, before any diagnostic I/O.
         super.onCreate()
-        // Do not create a channel or publish a notification here. Android may recreate a START_STICKY service with
-        // a null intent after process death; the activation and accessibility gates must run
-        // in onStartCommand before this service is promoted to foreground.
-        GuideAccessibilityLifecycleLog.record(
-            this,
-            "keepalive:onCreate_waiting_for_activation pid=" + Process.myPid() +
-                " pss_kb=" + android.os.Debug.getPss()
-        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
