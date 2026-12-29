@@ -44,6 +44,7 @@ class GuideActionDispatcher(
             "腾讯qq" to "com.tencent.mobileqq",
             "百度地图" to "com.baidu.BaiduMap",
             "baidu map" to "com.baidu.BaiduMap",
+            "baidumap" to "com.baidu.BaiduMap",
             "chrome" to "com.android.chrome",
             "googlechrome" to "com.android.chrome",
             "谷歌浏览器" to "com.android.chrome",
