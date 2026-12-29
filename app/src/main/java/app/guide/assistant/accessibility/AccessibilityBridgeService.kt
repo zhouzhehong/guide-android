@@ -106,9 +106,10 @@ class AccessibilityBridgeService : Service() {
                     putString(KEY_ACTIVE_PACKAGE, snapshot?.packageName.orEmpty())
                     putBoolean(
                         KEY_GESTURES_AVAILABLE,
-                        service?.serviceInfo?.capabilities?.and(
-                            android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES
-                        ) != 0
+                        service?.serviceInfo?.let { info ->
+                            info.capabilities and
+                                android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES != 0
+                        } == true
                     )
                 }
                 sendReply(replyTo, message, data)
