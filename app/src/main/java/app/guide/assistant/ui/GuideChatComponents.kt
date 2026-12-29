@@ -117,29 +117,49 @@ data class ConversationMessage(
 @Composable
 internal fun GuideTopBar(
     onOpenSidebar: () -> Unit,
+    onNewChat: () -> Unit,
     title: String = "指南"
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         GuideFluidSurface(
             onClick = onOpenSidebar,
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier.size(42.dp),
             shape = CircleShape,
-            color = GuideWhite,
-            border = BorderStroke(0.75.dp, GuideLine),
+            color = Color.Transparent,
+            border = null,
             shadowElevation = 0.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Menu, contentDescription = "打开聊天记录", tint = GuideInk, modifier = Modifier.size(19.dp))
+                Icon(Icons.Filled.Menu, contentDescription = "打开聊天记录", tint = GuideInk, modifier = Modifier.size(21.dp))
             }
         }
-        Spacer(Modifier.width(14.dp))
-        Text(title, color = GuideInk, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(title, color = GuideInk, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(4.dp))
+            Text("⌄", color = GuideMuted, fontSize = 17.sp)
+        }
+        GuideFluidSurface(
+            onClick = onNewChat,
+            modifier = Modifier.size(42.dp),
+            shape = CircleShape,
+            color = Color.Transparent,
+            border = null,
+            shadowElevation = 0.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Edit, contentDescription = "新建对话", tint = GuideInk, modifier = Modifier.size(19.dp))
+            }
+        }
     }
 }
 
@@ -156,39 +176,31 @@ internal fun GuideEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "有什么可以帮忙？",
+            "有什么可以帮忙的？",
             color = GuideInk,
-            fontSize = 29.sp,
-            lineHeight = 38.sp,
+            fontSize = 27.sp,
+            lineHeight = 36.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = (-0.8).sp
+            letterSpacing = (-0.5).sp
         )
-        Spacer(Modifier.height(9.dp))
-        Text(
-            "和指南聊聊，或让它帮你处理手机上的事情。",
-            color = GuideInk,
-            fontSize = 14.sp,
-            lineHeight = 22.sp
-        )
-        Spacer(Modifier.height(27.dp))
-        GuideFluidSurface(
-            onClick = { onSuggestion("帮我规划今天的安排") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = GuideWhite,
-            border = BorderStroke(0.75.dp, GuideLine)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("试着从这里开始", color = GuideInk, fontSize = 11.sp)
-                    Text("帮我规划今天的安排", color = GuideInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                }
-                Text("↗", color = GuideMuted, fontSize = 18.sp)
-            }
+        Spacer(Modifier.height(23.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            SuggestionChip("帮我规划今天", "帮我规划今天的安排", onSuggestion)
+            SuggestionChip("解释一个概念", "用简单的方式解释一个复杂概念", onSuggestion)
         }
+    }
+}
+
+@Composable
+private fun SuggestionChip(label: String, prompt: String, onSuggestion: (String) -> Unit) {
+    GuideFluidSurface(
+        onClick = { onSuggestion(prompt) },
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFFF4F4F4),
+        border = null,
+        shadowElevation = 0.dp
+    ) {
+        Text(label, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp), color = GuideInk, fontSize = 12.sp)
     }
 }
 
@@ -206,17 +218,17 @@ internal fun GuideComposer(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(30.dp),
-            color = GuideWhite,
-            border = BorderStroke(0.75.dp, GuideLine),
-            shadowElevation = 2.dp
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0xFFF4F4F4),
+            border = null,
+            shadowElevation = 0.dp
         ) {
             Column(
-                Modifier.padding(start = 16.dp, end = 10.dp, top = 13.dp, bottom = 8.dp)
+                Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 9.dp)
             ) {
                 BasicTextField(
                     value = value,
@@ -237,7 +249,7 @@ internal fun GuideComposer(
                     decorationBox = { innerTextField ->
                         Box {
                             if (value.isEmpty()) {
-                                Text("发送消息给指南……", color = GuideInk, fontSize = 15.sp)
+                                Text("向指南发送消息", color = GuideMuted, fontSize = 15.sp)
                             }
                             innerTextField()
                         }
@@ -331,7 +343,7 @@ internal fun GuideMessageItem(
             Surface(
                 modifier = Modifier.fillMaxWidth(0.9f),
                 shape = RoundedCornerShape(22.dp),
-                color = Color(0xFFF1F2F3)
+                color = Color(0xFFF4F4F4)
             ) {
                 Text(
                     message.text,
@@ -783,10 +795,10 @@ private fun SettingsRow(
     GuideFluidSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = GuideWhite,
-        border = BorderStroke(0.75.dp, GuideLine),
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFFF6F6F6),
+        border = null,
+        shadowElevation = 0.dp
     ) {
         Row(
             Modifier.padding(horizontal = 15.dp, vertical = 15.dp),
