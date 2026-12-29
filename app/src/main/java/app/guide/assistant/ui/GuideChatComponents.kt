@@ -99,7 +99,6 @@ data class ConversationMessage(
 internal fun GuideTopBar(
     onMenuModel: () -> Unit,
     onNewChat: () -> Unit,
-    onOpenPermissions: () -> Unit,
     onExportDiagnostics: () -> Unit
 ) {
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
@@ -140,13 +139,6 @@ internal fun GuideTopBar(
                     onClick = {
                         menuExpanded = false
                         onMenuModel()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("权限设置") },
-                    onClick = {
-                        menuExpanded = false
-                        onOpenPermissions()
                     }
                 )
                 DropdownMenuItem(
@@ -583,11 +575,10 @@ internal fun GuideSettingsScreen(
             onAccessibilitySettings
         )
         SettingsRow(
-            "通知权限",
-            if (notificationGranted) "已允许" else "尚未允许",
+            "通知与实时进度",
+            if (notificationGranted) "通知已允许 · 可管理锁屏实时进度" else "统一管理应用通知和锁屏实时进度",
             onPermissions
         )
-        SettingsRow("权限初始化", "查看通知和设备权限状态", onPermissions)
         SettingsRow("诊断与日志", "查看并导出运行诊断信息", onDiagnostics)
         Spacer(Modifier.weight(1f))
         Text(
