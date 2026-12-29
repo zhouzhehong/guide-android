@@ -303,12 +303,6 @@ class AccessibilityKeepAliveService : Service() {
             setSound(null, null)
         }
         manager.createNotificationChannel(channel)
-        GuideAccessibilityLifecycleLog.record(
-            this,
-            "keepalive:channel_created id=$CHANNEL_ID importance=$importance" +
-                " legacy_importance=${legacyChannel?.importance ?: -1}" +
-                " legacy_user_set_importance=${legacyChannel?.hasUserSetImportance() ?: false}"
-        )
     }
 
     private fun notificationManager(): NotificationManager =
