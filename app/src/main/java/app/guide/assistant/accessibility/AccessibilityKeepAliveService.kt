@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -27,6 +30,7 @@ class AccessibilityKeepAliveService : Service() {
     companion object {
         private const val CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
+        private const val MONITOR_INTERVAL_MS = 15_000L
 
         /**
          * This call originates in the main process while the Activity is visible. Do not keep
@@ -55,7 +59,12 @@ class AccessibilityKeepAliveService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastConnected: Boolean? = null
+    private var lastNotificationBlockReason: String? = null
 
+    /**
+     * The notification is user-dismissible on recent Android releases even while the FGS lives.
+     * Reconcile it periodically instead of assuming the FGS notification remains in the drawer.
+     */
     private val monitor = object : Runnable {
         override fun run() {
             if (!GuideAccessibilityService.isEnabled(this@AccessibilityKeepAliveService)) {
@@ -64,18 +73,74 @@ class AccessibilityKeepAliveService : Service() {
                 return
             }
 
-            val connected = GuideAccessibilityService.isConnected()
-            if (lastConnected != connected) {
-                lastConnected = connected
+            refreshForegroundNotification("periodic_monitor")
+            handler.postDelayed(this, MONITOR_INTERVAL_MS)
+        }
+    }
+
+    private fun notificationBlockReason(manager: NotificationManager): String? {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return "post_notifications_permission_denied"
+        if (!manager.areNotificationsEnabled()) return "app_notifications_disabled"
+        val channel = manager.getNotificationChannel(CHANNEL_ID)
+        if (channel == null) return "notification_channel_missing"
+        if (channel.importance == NotificationManager.IMPORTANCE_NONE) return "notification_channel_blocked"
+        return null
+    }
+
+    private fun hasActiveForegroundNotification(manager: NotificationManager): Boolean =
+        runCatching {
+            manager.activeNotifications.any { it.id == NOTIFICATION_ID }
+        }.getOrDefault(false)
+
+    /**
+     * Reconciles the state held by ActivityManager with the notification currently visible to
+     * the user. If the user dismisses the FGS notification, re-enter foreground with the same ID
+     * so Android is asked to publish it again. Respect app/channel notification controls.
+     */
+    private fun refreshForegroundNotification(reason: String) {
+        val connected = GuideAccessibilityService.isConnected()
+        val manager = notificationManager()
+        val blockedReason = notificationBlockReason(manager)
+
+        if (blockedReason != null) {
+            if (lastNotificationBlockReason != blockedReason) {
                 GuideAccessibilityLifecycleLog.record(
-                    this@AccessibilityKeepAliveService,
-                    if (connected) "keepalive:accessibility_connected" else "keepalive:accessibility_disconnected"
+                    this,
+                    "keepalive:notification_suppressed reason=$blockedReason source=$reason"
                 )
-                notificationManager().notify(NOTIFICATION_ID, buildNotification(connected))
+                lastNotificationBlockReason = blockedReason
             }
-            // Slow fallback only. The service callbacks and the recovery manager's own backoff
-            // handle the normal path without a rapid background polling loop.
-            handler.postDelayed(this, 60_000L)
+            lastConnected = connected
+            return
+        }
+        lastNotificationBlockReason = null
+
+        val notificationPresent = hasActiveForegroundNotification(manager)
+        val stateChanged = lastConnected != connected
+        if (!notificationPresent) {
+            lastConnected = connected
+            GuideAccessibilityLifecycleLog.record(
+                this,
+                "keepalive:notification_missing_republish source=$reason connected=$connected"
+            )
+            runCatching { startAsForeground() }.onFailure { error ->
+                GuideAccessibilityLifecycleLog.record(
+                    this,
+                    "keepalive:notification_republish_failed:" +
+                        (error.message ?: error.javaClass.simpleName).take(180)
+                )
+            }
+        } else if (stateChanged) {
+            lastConnected = connected
+            manager.notify(NOTIFICATION_ID, buildNotification(connected))
+            GuideAccessibilityLifecycleLog.record(
+                this,
+                if (connected) "keepalive:accessibility_connected"
+                else "keepalive:accessibility_disconnected"
+            )
         }
     }
 
@@ -85,7 +150,9 @@ class AccessibilityKeepAliveService : Service() {
         startAsForeground()
         GuideAccessibilityLifecycleLog.record(
             this,
-            "keepalive:onCreate pid=" + Process.myPid() + " pss_kb=" + android.os.Debug.getPss()
+            "keepalive:onCreate pid=" + Process.myPid() +
+                " pss_kb=" + android.os.Debug.getPss() +
+                " notification=" + notificationStateForLog()
         )
     }
 
@@ -104,7 +171,11 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onTaskRemoved")
-        // Deliberately keep the foreground service running after the launcher task is swiped away.
+        // The task swipe must not stop the :a11y foreground service. Reconcile immediately in
+        // case System UI also dismissed the notification while removing the launcher task.
+        refreshForegroundNotification("task_removed")
+        handler.removeCallbacks(monitor)
+        handler.postDelayed(monitor, MONITOR_INTERVAL_MS)
         super.onTaskRemoved(rootIntent)
     }
 
@@ -117,16 +188,38 @@ class AccessibilityKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startAsForeground() {
-        val notification = buildNotification(GuideAccessibilityService.isConnected())
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        val connected = GuideAccessibilityService.isConnected()
+        val notification = buildNotification(connected)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            lastConnected = connected
+            GuideAccessibilityLifecycleLog.record(this, "keepalive:foreground_started " + notificationStateForLog())
+        } catch (error: Exception) {
+            GuideAccessibilityLifecycleLog.record(
+                this,
+                "keepalive:foreground_start_failed:" +
+                    (error.message ?: error.javaClass.simpleName).take(180)
             )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            throw error
         }
+    }
+
+    private fun notificationStateForLog(): String {
+        val manager = notificationManager()
+        val channel = manager.getNotificationChannel(CHANNEL_ID)
+        val postPermission = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val active = hasActiveForegroundNotification(manager)
+        return "post_permission=$postPermission app_enabled=${manager.areNotificationsEnabled()}" +
+            " channel_importance=${channel?.importance ?: -1} active=$active"
     }
 
     private fun ensureNotificationChannel() {
@@ -236,6 +329,21 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("accessibility_service_process=" + context.packageName + ":a11y")
         output.appendLine("service_instance_state=see a11y lifecycle entries below")
         output.appendLine("diagnostic_export_process_pid=" + Process.myPid())
+
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        val notificationChannel = notificationManager?.getNotificationChannel("guide_accessibility_keepalive")
+        val notificationPermissionGranted = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val notificationActive = runCatching {
+            notificationManager?.activeNotifications?.any { it.id == 3710 } == true
+        }.getOrDefault(false)
+        output.appendLine()
+        output.appendLine("[notification_state]")
+        output.appendLine("post_notifications_permission_granted=$notificationPermissionGranted")
+        output.appendLine("app_notifications_enabled=${notificationManager?.areNotificationsEnabled() == true}")
+        output.appendLine("keepalive_channel_exists=${notificationChannel != null}")
+        output.appendLine("keepalive_channel_importance=${notificationChannel?.importance ?: -1}")
+        output.appendLine("keepalive_notification_active=$notificationActive")
 
         val activityManager = context.getSystemService(android.app.ActivityManager::class.java)
         val exits = runCatching {

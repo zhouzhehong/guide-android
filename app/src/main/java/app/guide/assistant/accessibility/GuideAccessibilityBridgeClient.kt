@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Bundle
+import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -30,6 +31,12 @@ import kotlinx.coroutines.CancellableContinuation
  * ParcelFileDescriptor pipes so Binder's transaction buffer is never used for image bytes.
  */
 class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
+    private companion object {
+        const val BIND_TIMEOUT_MS = 1_000L
+        const val CONTROL_REQUEST_TIMEOUT_MS = 1_500L
+        const val SNAPSHOT_REQUEST_TIMEOUT_MS = 5_000L
+    }
+
     data class Status(val connected: Boolean, val servicePid: Int)
 
     private val appContext = context.applicationContext
@@ -40,6 +47,19 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
 
     @Volatile
     private var remoteMessenger: Messenger? = null
+
+    @Volatile
+    private var remoteBinder: IBinder? = null
+
+    private val remoteDeathRecipient = IBinder.DeathRecipient {
+        synchronized(lock) {
+            remoteMessenger = null
+            remoteBinder = null
+            connectionSignal = CompletableDeferred()
+        }
+        GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:binder_died")
+        failPendingRequests()
+    }
 
     private var isBound = false
     @Volatile
@@ -55,43 +75,80 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
     )
 
     private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: android.os.IBinder?) {
-            val connected = service?.let(::Messenger)
-            remoteMessenger = connected
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (service == null) {
+                GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:connected_with_null_binder")
+                return
+            }
+
             synchronized(lock) {
+                if (closed) return
+                try {
+                    service.linkToDeath(remoteDeathRecipient, 0)
+                } catch (error: RemoteException) {
+                    GuideAccessibilityLifecycleLog.record(
+                        appContext,
+                        "main:bridge:link_to_death_failed:" + error.javaClass.simpleName
+                    )
+                    remoteBinder = null
+                    remoteMessenger = null
+                    if (!connectionSignal.isCompleted) connectionSignal.complete(null)
+                    return
+                }
+
+                remoteBinder = service
+                val connected = Messenger(service)
+                remoteMessenger = connected
                 if (!connectionSignal.isCompleted) connectionSignal.complete(connected)
             }
+            GuideAccessibilityLifecycleLog.record(
+                appContext,
+                "main:bridge:service_connected binder_alive=${service.isBinderAlive}"
+            )
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            remoteMessenger = null
-            synchronized(lock) {
+            val previousBinder = synchronized(lock) {
+                val previous = remoteBinder
+                remoteBinder = null
+                remoteMessenger = null
                 connectionSignal = CompletableDeferred()
+                previous
             }
+            previousBinder?.let { runCatching { it.unlinkToDeath(remoteDeathRecipient, 0) } }
+            GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:service_disconnected")
             failPendingRequests()
         }
 
         override fun onBindingDied(name: ComponentName?) {
-            remoteMessenger = null
-            val shouldUnbind = synchronized(lock) {
+            val (previousBinder, shouldUnbind) = synchronized(lock) {
+                val previous = remoteBinder
+                remoteBinder = null
+                remoteMessenger = null
                 val wasBound = isBound
                 isBound = false
                 if (!connectionSignal.isCompleted) connectionSignal.complete(null)
-                wasBound
+                previous to wasBound
             }
+            previousBinder?.let { runCatching { it.unlinkToDeath(remoteDeathRecipient, 0) } }
+            GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:binding_died")
             if (shouldUnbind) runCatching { appContext.unbindService(this) }
             failPendingRequests()
             if (!closed) mainHandler.postDelayed({ bind() }, 500L)
         }
 
         override fun onNullBinding(name: ComponentName?) {
-            remoteMessenger = null
-            val shouldUnbind = synchronized(lock) {
+            val (previousBinder, shouldUnbind) = synchronized(lock) {
+                val previous = remoteBinder
+                remoteBinder = null
+                remoteMessenger = null
                 val wasBound = isBound
                 isBound = false
                 if (!connectionSignal.isCompleted) connectionSignal.complete(null)
-                wasBound
+                previous to wasBound
             }
+            previousBinder?.let { runCatching { it.unlinkToDeath(remoteDeathRecipient, 0) } }
+            GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:null_binding")
             if (shouldUnbind) runCatching { appContext.unbindService(this) }
             failPendingRequests()
         }
@@ -110,17 +167,25 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
             connectionSignal = CompletableDeferred()
         }
 
-        val accepted = runCatching {
+        val bindResult = runCatching {
             appContext.bindService(
                 Intent(appContext, AccessibilityBridgeService::class.java),
                 serviceConnection,
                 Context.BIND_AUTO_CREATE
             )
-        }.getOrDefault(false)
+        }
+        val accepted = bindResult.getOrDefault(false)
+        GuideAccessibilityLifecycleLog.record(
+            appContext,
+            if (accepted) "main:bridge:bind_requested"
+            else "main:bridge:bind_rejected:" +
+                (bindResult.exceptionOrNull()?.javaClass?.simpleName ?: "not_accepted")
+        )
 
         if (!accepted) {
             synchronized(lock) {
                 isBound = false
+                remoteBinder = null
                 remoteMessenger = null
                 if (!connectionSignal.isCompleted) connectionSignal.complete(null)
             }
@@ -131,16 +196,23 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         remoteMessenger?.let { return it }
         withContext(Dispatchers.Main.immediate) { bind() }
         val signal = synchronized(lock) { connectionSignal }
-        return withTimeoutOrNull(5_000L) { signal.await() } ?: remoteMessenger
+        return withTimeoutOrNull(BIND_TIMEOUT_MS) { signal.await() } ?: run {
+            GuideAccessibilityLifecycleLog.record(
+                appContext,
+                "main:bridge:bind_timeout_ms=$BIND_TIMEOUT_MS"
+            )
+            remoteMessenger
+        }
     }
 
     private suspend fun request(
         command: Int,
         data: Bundle = Bundle(),
-        timeoutMs: Long = 8_000L
+        timeoutMs: Long = CONTROL_REQUEST_TIMEOUT_MS
     ): Bundle? {
         val remote = awaitMessenger() ?: return null
-        return withTimeoutOrNull(timeoutMs) {
+        var sendFailed = false
+        val result = withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 val id = nextRequestId.getAndUpdate { if (it == Int.MAX_VALUE) 1 else it + 1 }
                 pendingRequests[id] = continuation
@@ -153,16 +225,31 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
                 }
                 try {
                     remote.send(message)
-                } catch (_: RemoteException) {
+                } catch (error: RemoteException) {
+                    sendFailed = true
                     pendingRequests.remove(id)
+                    GuideAccessibilityLifecycleLog.record(
+                        appContext,
+                        "main:bridge:send_failed command=$command request_id=$id error=${error.javaClass.simpleName}"
+                    )
                     if (continuation.isActive) continuation.resume(null)
                 }
             }
         }
+        if (result == null && !sendFailed) {
+            GuideAccessibilityLifecycleLog.record(
+                appContext,
+                "main:bridge:request_timeout command=$command timeout_ms=$timeoutMs"
+            )
+        }
+        return result
     }
 
     suspend fun getStatus(): Status? {
-        val data = request(AccessibilityBridgeService.CMD_STATUS) ?: return null
+        val data = request(
+            AccessibilityBridgeService.CMD_STATUS,
+            timeoutMs = 1_000L
+        ) ?: return null
         return Status(
             connected = data.getBoolean(AccessibilityBridgeService.KEY_CONNECTED),
             servicePid = data.getInt(AccessibilityBridgeService.KEY_SERVICE_PID, -1)
@@ -172,7 +259,10 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
     suspend fun isServiceConnected(): Boolean = getStatus()?.connected == true
 
     suspend fun readActiveWindowSnapshot(): String? {
-        val response = request(AccessibilityBridgeService.CMD_READ_SNAPSHOT) ?: return null
+        val response = request(
+            AccessibilityBridgeService.CMD_READ_SNAPSHOT,
+            timeoutMs = SNAPSHOT_REQUEST_TIMEOUT_MS
+        ) ?: return null
         if (!response.getBoolean(AccessibilityBridgeService.KEY_RESULT)) return null
         val descriptor = response.getParcelable(
             AccessibilityBridgeService.KEY_PAYLOAD_FD,
@@ -300,6 +390,8 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
             val wasBound = isBound
             isBound = false
             remoteMessenger = null
+            remoteBinder?.let { runCatching { it.unlinkToDeath(remoteDeathRecipient, 0) } }
+            remoteBinder = null
             if (!connectionSignal.isCompleted) connectionSignal.complete(null)
             wasBound
         }
