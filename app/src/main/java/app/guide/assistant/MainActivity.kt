@@ -293,9 +293,6 @@ private fun GuideRoot(
     var notificationPromptAttempted by rememberSaveable {
         mutableStateOf(onboardingPrefs.getBoolean("notification_prompt_attempted", false))
     }
-    var liveUpdateSettingsAttempted by rememberSaveable {
-        mutableStateOf(onboardingPrefs.getBoolean("live_update_settings_attempted", false))
-    }
     var accessibilityConnected by remember { mutableStateOf(false) }
     var manualAccessibilityCheck by remember { mutableIntStateOf(0) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -352,17 +349,6 @@ private fun GuideRoot(
                 } else {
                     onOpenNotificationSettings(activityContext)
                 }
-            } else if (
-                notificationGranted &&
-                !liveUpdateGranted &&
-                Build.VERSION.SDK_INT >= 36 &&
-                !liveUpdateSettingsAttempted &&
-                isLiveUpdateSettingsAvailable(activityContext)
-            ) {
-                liveUpdateSettingsAttempted = true
-                onboardingPrefs.edit().putBoolean("live_update_settings_attempted", true).apply()
-                delay(350L)
-                onOpenLiveUpdateSettings(activityContext)
             }
         }
     }
@@ -527,7 +513,6 @@ private fun GuideRoot(
                     onOpenNotificationSettings(activityContext)
                 }
             },
-            onOpenNotificationSettings = { onOpenNotificationSettings(activityContext) },
             onOpenLiveUpdateSettings = { onOpenLiveUpdateSettings(activityContext) },
             onOpenAccessibilitySettings = onOpenAccessibilitySettings,
             onContinue = {
@@ -555,7 +540,6 @@ private fun GuideRoot(
                             selectedTab = 0
                         }
                     },
-                    onOpenPermissions = { showPermissionSetup = true },
                     onExportDiagnostics = onExportDiagnostics
                 )
 
