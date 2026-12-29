@@ -430,10 +430,11 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         request(AccessibilityBridgeService.CMD_GLOBAL_BACK)
             ?.getBoolean(AccessibilityBridgeService.KEY_RESULT) == true
 
-    suspend fun performTap(x: Float, y: Float): Boolean {
+    suspend fun performTap(x: Float, y: Float, expectedPackage: String? = null): Boolean {
         val data = Bundle().apply {
             putFloat(AccessibilityBridgeService.KEY_X, x)
             putFloat(AccessibilityBridgeService.KEY_Y, y)
+            putString(AccessibilityBridgeService.KEY_EXPECTED_PACKAGE, expectedPackage)
         }
         return request(AccessibilityBridgeService.CMD_TAP, data)
             ?.getBoolean(AccessibilityBridgeService.KEY_RESULT) == true
@@ -444,7 +445,8 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         startY: Float,
         endX: Float,
         endY: Float,
-        durationMs: Long
+        durationMs: Long,
+        expectedPackage: String? = null
     ): Boolean {
         val data = Bundle().apply {
             putFloat(AccessibilityBridgeService.KEY_START_X, startX)
@@ -452,6 +454,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
             putFloat(AccessibilityBridgeService.KEY_END_X, endX)
             putFloat(AccessibilityBridgeService.KEY_END_Y, endY)
             putLong(AccessibilityBridgeService.KEY_DURATION, durationMs)
+            putString(AccessibilityBridgeService.KEY_EXPECTED_PACKAGE, expectedPackage)
         }
         return request(AccessibilityBridgeService.CMD_SWIPE, data)
             ?.getBoolean(AccessibilityBridgeService.KEY_RESULT) == true
