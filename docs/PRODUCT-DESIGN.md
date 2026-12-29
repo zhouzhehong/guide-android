@@ -4,7 +4,21 @@
 
 Guide uses a restrained Apple-inspired visual language: pure white surfaces, charcoal text, quiet greys, fine separators and generous whitespace. Avoid orange brand accents, warm template styling, neon gradients, heavy cards, decorative mascots and oversized icons. The conversation remains the visual focus.
 
-The home screen follows the supplied ChatGPT mobile reference for its top toolbar, centered welcome state, composer and spacing. The bottom navigation is intentionally different: two actions only (Home and Settings), presented in a compact liquid-glass capsule using the Apache-2.0 Backdrop Compose library. The glass effect is isolated to the navigation surface; the rest of the UI remains calm and flat.
+The home screen follows the supplied ChatGPT mobile reference for its top toolbar, centered welcome state, composer and spacing. The bottom navigation is intentionally different: two actions only (Home and Settings), presented in a compact liquid-glass capsule using the Apache-2.0 Backdrop Compose library. Interaction details follow the three principles OPPO describes for ColorOS 17 Living Flow Design: Luminous Effect, Fluid Motion and Flexible Feedback. Pressable controls softly compress and spring back, with a low-contrast touch-origin glow; the glass navigation additionally follows drag position and settles onto the selected tab. The glass effect is isolated to the navigation surface; the rest of the UI remains calm and flat. The navigation ports the Apache-2.0 LiquidBottomTabs sample interaction from Kyant0/AndroidLiquidGlass: press-to-enlarge, pointer-following drag, cross-tab targeting and spring settling on release.
+
+## ColorOS 17 interaction language
+
+- Follow the documented Living Flow principles rather than reproducing proprietary system artwork: subtle translucent depth, continuity between states, and visible but restrained elastic touch feedback.
+- Primary button and toolbar interactions use a short vertical compression, slight horizontal deformation and damped spring return. A very low-contrast touch-origin highlight communicates contact without washing out text or icons.
+- The liquid navigation uses pointer-following drag, a movable glass lens, a traveling highlight and spring settling. Keep all feedback limited to interactive surfaces; do not add full-screen blur or persistent decorative glow.
+- Reference: [ColorOS 17 official Living Flow Design overview](https://www.oppo.com/en/newsroom/stories/oppo-color-os-17-smooth/).
+
+## System bars and safe areas
+
+- Draw one white app canvas behind transparent system bars so status and navigation areas blend into the page without a colour seam.
+- Keep content inside `WindowInsets.safeDrawing`, including status bars, display cutouts and navigation bars; do not hard-code system-bar heights.
+- Use dark system-bar icons on the white surface and disable contrast scrims where supported.
+- Apply IME insets separately so the composer stays above the keyboard without manually adding another status/navigation padding.
 
 ## Conversation and transparency
 
