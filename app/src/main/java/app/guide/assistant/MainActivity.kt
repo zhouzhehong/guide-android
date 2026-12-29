@@ -681,7 +681,10 @@ private fun GuideRoot(
                 engineState.value = null
             } finally {
                 generating = false
-                GuideTaskProgressNotification.stop(activityContext)
+                GuideTaskProgressNotification.finish(
+                    activityContext,
+                    if (stopGenerationRequested.get()) "已按请求停止" else "本轮已结束"
+                )
                 if (accessibilityGlowActive.getAndSet(false)) {
                     accessibilityBridgeClient.setTaskGlow(false)
                 }
