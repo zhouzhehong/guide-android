@@ -41,7 +41,13 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         const val SNAPSHOT_REQUEST_TIMEOUT_MS = 8_000L
     }
 
-    data class Status(val connected: Boolean, val servicePid: Int)
+    data class Status(
+        val connected: Boolean,
+        val servicePid: Int,
+        val readableNodeCount: Int,
+        val activePackage: String,
+        val gesturesAvailable: Boolean
+    )
 
     private val appContext = context.applicationContext
     private val lock = Any()
@@ -357,7 +363,10 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         val data = request(AccessibilityBridgeService.CMD_STATUS) ?: return null
         return Status(
             connected = data.getBoolean(AccessibilityBridgeService.KEY_CONNECTED),
-            servicePid = data.getInt(AccessibilityBridgeService.KEY_SERVICE_PID, -1)
+            servicePid = data.getInt(AccessibilityBridgeService.KEY_SERVICE_PID, -1),
+            readableNodeCount = data.getInt(AccessibilityBridgeService.KEY_READABLE_NODE_COUNT, 0),
+            activePackage = data.getString(AccessibilityBridgeService.KEY_ACTIVE_PACKAGE).orEmpty(),
+            gesturesAvailable = data.getBoolean(AccessibilityBridgeService.KEY_GESTURES_AVAILABLE)
         )
     }
 
