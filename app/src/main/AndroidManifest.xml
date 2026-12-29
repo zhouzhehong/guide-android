@@ -64,7 +64,6 @@
 
         <service
             android:name=".accessibility.GuideAccessibilityService"
-            android:enabled="false"
             android:process=":a11y"
             android:description="@string/accessibility_service_description"
             android:exported="true"
