@@ -31,6 +31,8 @@ class AccessibilityKeepAliveService : Service() {
         private const val CHANNEL_ID = "guide_accessibility_keepalive_v2"
         private const val LEGACY_CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
+        // Notification visibility/status reconciliation only. This is not an accessibility
+        // discovery, service-binding, or reconnection timer.
         private const val MONITOR_INTERVAL_MS = 15_000L
 
         /**
