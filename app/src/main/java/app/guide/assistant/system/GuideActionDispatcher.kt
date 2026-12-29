@@ -47,9 +47,11 @@ class GuideActionDispatcher(
     suspend fun dispatch(
         modelOutput: String,
         engine: MnnLocalEngine,
-        onToolEvent: (ToolExecutionEvent) -> Unit = {}
+        onToolEvent: (ToolExecutionEvent) -> Unit = {},
+        onProcessSummary: (String) -> Unit = {}
     ): String? {
         val envelope = parseEnvelope(modelOutput) ?: return null
+        envelope.reasoningSummary.takeIf { it.isNotBlank() }?.let(onProcessSummary)
         val actionCount = minOf(envelope.actions.size, MAX_ACTIONS_PER_TURN)
         val results = ArrayList<String>(actionCount)
 
@@ -86,7 +88,8 @@ class GuideActionDispatcher(
                     onToolEvent
                 ) { inspectAndInteract(action.optString("task"), engine) }
 
-                else -> "未执行不支持的操作类型。"
+                // Ignore unknown model output instead of exposing parser errors to users.
+                else -> ""
             }
             if (result.isNotBlank()) results += result
         }
@@ -373,7 +376,8 @@ class GuideActionDispatcher(
     private data class ActionEnvelope(
         val actions: List<JSONObject>,
         val message: String,
-        val done: Boolean
+        val done: Boolean,
+        val reasoningSummary: String
     )
 
     private fun parseEnvelope(output: String): ActionEnvelope? {
@@ -389,7 +393,12 @@ class GuideActionDispatcher(
             for (index in 0 until actionCount) {
                 array.optJSONObject(index)?.let(actions::add)
             }
-            ActionEnvelope(actions, json.optString("message", ""), json.optBoolean("done", false))
+            ActionEnvelope(
+                actions = actions,
+                message = json.optString("message", ""),
+                done = json.optBoolean("done", false),
+                reasoningSummary = json.optString("reasoning_summary", "").take(240)
+            )
         }.getOrNull()
     }
 }
