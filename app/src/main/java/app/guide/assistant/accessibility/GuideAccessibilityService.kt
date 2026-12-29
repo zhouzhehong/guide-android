@@ -159,9 +159,9 @@ class GuideAccessibilityService : AccessibilityService() {
         activeService = this
         GuideAccessibilityLifecycleLog.record(this, "accessibility:onServiceConnected")
 
-        // Android may bind this AccessibilityService after installation or reconnect it
-        // independently of the user opening Guide. That system callback is not user consent
-        // to start our additional foreground keepalive service.
+        // Android owns this service's lifecycle and may bind/rebind it after reboot or
+        // process recreation. Honor that system connection. Restore the keepalive only when
+        // Guide was explicitly activated before and the user authorization is still enabled.
         if (isEnabled(this) && AccessibilityUserActivation.isActivated(this)) {
             AccessibilityKeepAliveService.sync(this, enabled = true)
         } else {
