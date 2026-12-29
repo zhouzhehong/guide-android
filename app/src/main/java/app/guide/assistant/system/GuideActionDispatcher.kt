@@ -541,14 +541,16 @@ class GuideActionDispatcher(
                 "global_back" -> accessibilityBridgeClient.performGlobalBack()
                 "tap_at" -> accessibilityBridgeClient.performTap(
                     step.optDouble("x", -1.0).toFloat(),
-                    step.optDouble("y", -1.0).toFloat()
+                    step.optDouble("y", -1.0).toFloat(),
+                    expectedPackage = snapshot?.packageName
                 )
                 "swipe" -> accessibilityBridgeClient.performSwipe(
                     step.optDouble("start_x", -1.0).toFloat(),
                     step.optDouble("start_y", -1.0).toFloat(),
                     step.optDouble("end_x", -1.0).toFloat(),
                     step.optDouble("end_y", -1.0).toFloat(),
-                    step.optLong("duration_ms", 400L)
+                    step.optLong("duration_ms", 400L),
+                    expectedPackage = snapshot?.packageName
                 )
                 else -> false
             }
