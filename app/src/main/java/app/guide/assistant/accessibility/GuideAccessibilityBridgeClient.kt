@@ -194,9 +194,11 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
             if (shouldUnbind) runCatching { appContext.unbindService(this) }
             failPendingRequests()
             if (shouldUnbind && !closed && GuideAccessibilityService.isEnabled(appContext)) {
-                mainHandler.postDelayed({
+                // Rebind on the next main-loop turn, without an arbitrary timer delay.
+                // Posting avoids re-entering bindService() from inside the ServiceConnection callback.
+                mainHandler.post {
                     if (!closed && GuideAccessibilityService.isEnabled(appContext)) bind()
-                }, 500L)
+                }
             }
         }
 
