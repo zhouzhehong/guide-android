@@ -28,7 +28,8 @@ import java.io.RandomAccessFile
  */
 class AccessibilityKeepAliveService : Service() {
     companion object {
-        private const val CHANNEL_ID = "guide_accessibility_keepalive"
+        private const val CHANNEL_ID = "guide_accessibility_keepalive_v2"
+        private const val LEGACY_CHANNEL_ID = "guide_accessibility_keepalive"
         private const val NOTIFICATION_ID = 3710
         private const val MONITOR_INTERVAL_MS = 15_000L
 
@@ -225,10 +226,22 @@ class AccessibilityKeepAliveService : Service() {
     private fun ensureNotificationChannel() {
         val manager = notificationManager()
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+
+        // Channel importance is immutable after creation. The legacy channel was created as
+        // IMPORTANCE_LOW, which allows the OS/OEM to hide its silent status-bar icon. Migrate
+        // to a new channel with DEFAULT visibility while keeping it silent.
+        val legacyChannel = manager.getNotificationChannel(LEGACY_CHANNEL_ID)
+        val importance = when {
+            legacyChannel == null -> NotificationManager.IMPORTANCE_DEFAULT
+            legacyChannel.importance == NotificationManager.IMPORTANCE_NONE ->
+                NotificationManager.IMPORTANCE_NONE
+            legacyChannel.hasUserSetImportance() -> legacyChannel.importance
+            else -> NotificationManager.IMPORTANCE_DEFAULT
+        }
         val channel = NotificationChannel(
             CHANNEL_ID,
             "手机操作服务状态",
-            NotificationManager.IMPORTANCE_LOW
+            importance
         ).apply {
             description = "显示指南无障碍服务的后台运行和连接状态"
             setShowBadge(false)
@@ -237,6 +250,12 @@ class AccessibilityKeepAliveService : Service() {
             setSound(null, null)
         }
         manager.createNotificationChannel(channel)
+        GuideAccessibilityLifecycleLog.record(
+            this,
+            "keepalive:channel_created id=$CHANNEL_ID importance=$importance" +
+                " legacy_importance=${legacyChannel?.importance ?: -1}" +
+                " legacy_user_set_importance=${legacyChannel?.hasUserSetImportance() ?: false}"
+        )
     }
 
     private fun notificationManager(): NotificationManager =
@@ -266,6 +285,8 @@ class AccessibilityKeepAliveService : Service() {
                 }
             )
             .setCategory(Notification.CATEGORY_SERVICE)
+            // Do not let Android defer visibility of the foreground-service notification.
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -331,7 +352,8 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("diagnostic_export_process_pid=" + Process.myPid())
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
-        val notificationChannel = notificationManager?.getNotificationChannel("guide_accessibility_keepalive")
+        val notificationChannel = notificationManager?.getNotificationChannel("guide_accessibility_keepalive_v2")
+        val legacyNotificationChannel = notificationManager?.getNotificationChannel("guide_accessibility_keepalive")
         val notificationPermissionGranted = Build.VERSION.SDK_INT < 33 ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val notificationActive = runCatching {
@@ -341,8 +363,11 @@ internal object GuideAccessibilityLifecycleLog {
         output.appendLine("[notification_state]")
         output.appendLine("post_notifications_permission_granted=$notificationPermissionGranted")
         output.appendLine("app_notifications_enabled=${notificationManager?.areNotificationsEnabled() == true}")
+        output.appendLine("keepalive_channel_id=guide_accessibility_keepalive_v2")
         output.appendLine("keepalive_channel_exists=${notificationChannel != null}")
         output.appendLine("keepalive_channel_importance=${notificationChannel?.importance ?: -1}")
+        output.appendLine("keepalive_channel_user_set_importance=${notificationChannel?.hasUserSetImportance() ?: false}")
+        output.appendLine("keepalive_legacy_channel_importance=${legacyNotificationChannel?.importance ?: -1}")
         output.appendLine("keepalive_notification_active=$notificationActive")
 
         val activityManager = context.getSystemService(android.app.ActivityManager::class.java)
@@ -357,6 +382,29 @@ internal object GuideAccessibilityLifecycleLog {
                     "\tstatus=${info.status}\timportance=${info.importance}" +
                     "\tprocess=${info.processName.take(120)}\tdescription=${info.description.orEmpty().take(240)}"
             )
+        }
+
+        output.appendLine()
+        output.appendLine("[running_app_processes]")
+        val runningProcesses = runCatching {
+            activityManager?.runningAppProcesses.orEmpty().filter { process ->
+                process.processName == context.packageName ||
+                    process.processName.startsWith(context.packageName + ":")
+            }
+        }.getOrDefault(emptyList())
+        if (runningProcesses.isEmpty()) {
+            output.appendLine("no_own_running_processes_visible_to_activity_manager")
+        } else {
+            runningProcesses.forEach { process ->
+                output.appendLine(
+                    "process=${process.processName.take(120)}" +
+                        "\tpid=${process.pid}" +
+                        "\timportance=${process.importance}" +
+                        "\timportance_reason_code=${process.importanceReasonCode}" +
+                        "\timportance_reason_pid=${process.importanceReasonPid}" +
+                        "\tlast_trim_level=${process.lastTrimLevel}"
+                )
+            }
         }
 
         output.appendLine()
