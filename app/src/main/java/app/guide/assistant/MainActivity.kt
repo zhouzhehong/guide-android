@@ -2,7 +2,6 @@ package app.guide.assistant
 
 import android.Manifest
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -103,28 +102,6 @@ private val GuideFontFamily = FontFamily(Font(R.font.pingfangsc_medium))
 class MainActivity : ComponentActivity() {
     private lateinit var accessibilityBridgeClient: GuideAccessibilityBridgeClient
 
-    /**
-     * The accessibility component is disabled in the manifest so Android cannot start the
-     * isolated :a11y process merely because an old system accessibility grant is restored after
-     * install/reinstall. Enable it only once the user has explicitly opened Guide.
-     */
-    private fun enableAccessibilityComponentAfterUserLaunch() {
-        val component = ComponentName(this, GuideAccessibilityService::class.java)
-        if (packageManager.getComponentEnabledSetting(component) !=
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        ) {
-            packageManager.setComponentEnabledSetting(
-                component,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            )
-            GuideAccessibilityLifecycleLog.record(
-                this,
-                "main:accessibility_component_enabled_after_user_launch"
-            )
-        }
-    }
-
     private val accessibilitySetupComplete = mutableStateOf<Boolean?>(null)
     private val accessibilitySystemEnabled = mutableStateOf(false)
     private val accessibilityCheckRequest = mutableIntStateOf(0)
@@ -196,10 +173,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // This is the first code path allowed to enable the AccessibilityService after an
-        // explicit launcher/app launch. Until here its manifest default keeps :a11y dormant.
-        enableAccessibilityComponentAfterUserLaunch()
-
         // Keep a continuous white canvas behind the system bars, while keeping
         // interactive content within status-bar, cutout and navigation safe areas.
         WindowCompat.enableEdgeToEdge(window)
