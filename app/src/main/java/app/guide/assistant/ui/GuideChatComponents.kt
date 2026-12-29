@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,6 +87,11 @@ enum class ConversationProcessStatus {
     FAILED
 }
 
+sealed interface ThoughtTimelineItem {
+    data class Thought(val text: String) : ThoughtTimelineItem
+    data class ToolStep(val event: ToolExecutionEvent) : ThoughtTimelineItem
+}
+
 data class ConversationMessage(
     val id: Long,
     val fromUser: Boolean,
@@ -93,7 +99,11 @@ data class ConversationMessage(
     val processStatus: ConversationProcessStatus? = null,
     val processSummary: String = "",
     val decisionSummary: String = "",
-    val toolEvents: List<ToolExecutionEvent> = emptyList()
+    val toolEvents: List<ToolExecutionEvent> = emptyList(),
+    val thinkingText: String = "",
+    val showThinking: Boolean = true,
+    val thinkingFinishedTime: Long = -1L,
+    val timeline: List<ThoughtTimelineItem> = emptyList()
 )
 
 @Composable
@@ -212,6 +222,7 @@ internal fun GuideComposer(
     onModel: () -> Unit,
     onMore: () -> Unit,
     onVoice: () -> Unit,
+    onStop: () -> Unit,
     generating: Boolean
 ) {
     Column(
@@ -298,19 +309,23 @@ internal fun GuideComposer(
                     }
                     Spacer(Modifier.width(8.dp))
                     GuideFluidSurface(
-                        onClick = onSend,
-                        enabled = value.isNotBlank() && !generating,
+                        onClick = if (generating) onStop else onSend,
+                        enabled = generating || value.isNotBlank(),
                         modifier = Modifier.size(34.dp),
                         shape = CircleShape,
-                        color = if (value.isNotBlank() && !generating) GuideInk else Color(0xFFE7E8EA)
+                        color = if (generating || value.isNotBlank()) GuideInk else Color(0xFFE7E8EA)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painterResource(R.drawable.ic_guide_arrow_up),
-                                contentDescription = "发送",
-                                tint = if (value.isNotBlank() && !generating) GuideWhite else GuideMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (generating) {
+                                Text("■", color = GuideWhite, fontSize = 13.sp)
+                            } else {
+                                Icon(
+                                    painterResource(R.drawable.ic_guide_arrow_up),
+                                    contentDescription = "发送",
+                                    tint = if (value.isNotBlank()) GuideWhite else GuideMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -348,7 +363,7 @@ internal fun GuideMessageItem(message: ConversationMessage) {
     } else {
         Column(Modifier.fillMaxWidth()) {
             if (message.processStatus != null) {
-                ThinkingProcess(message)
+                ThinkingTimelineSection(message)
                 Spacer(Modifier.height(8.dp))
             }
             GuideMarkdown(message.text)
@@ -357,14 +372,34 @@ internal fun GuideMessageItem(message: ConversationMessage) {
 }
 
 @Composable
-private fun ThinkingProcess(message: ConversationMessage) {
+private fun ThinkingTimelineSection(message: ConversationMessage) {
+    if (!message.showThinking ||
+        (message.thinkingText.isBlank() && message.timeline.isEmpty())
+    ) {
+        return
+    }
+
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     val isRunning = message.processStatus == ConversationProcessStatus.THINKING
     val isFailed = message.processStatus == ConversationProcessStatus.FAILED
+    val elapsedLabel = if (message.thinkingFinishedTime >= 0L) {
+        val seconds = message.thinkingFinishedTime / 1000.0
+        "已思考（用时 ${String.format("%.1f", seconds)} 秒）"
+    } else {
+        "已思考"
+    }
     val label = when {
-        isRunning -> "思考中"
+        isRunning -> "思考中..."
         isFailed -> "处理未完成"
-        else -> "已思考"
+        else -> elapsedLabel
+    }
+
+    val timelineItems = message.timeline.ifEmpty {
+        if (message.thinkingText.isNotBlank()) {
+            listOf(ThoughtTimelineItem.Thought(message.thinkingText))
+        } else {
+            emptyList()
+        }
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -382,41 +417,38 @@ private fun ThinkingProcess(message: ConversationMessage) {
                     .padding(vertical = 6.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-            if (isRunning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = GuideMuted,
-                    strokeWidth = 1.6.dp
-                )
-            } else {
-                Icon(
-                    imageVector = if (isFailed) Icons.Filled.Warning else Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = if (isFailed) Color(0xFFB45309) else GuideMuted,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = GuideMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            if (message.toolEvents.isNotEmpty()) {
+                if (isRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        color = GuideMuted,
+                        strokeWidth = 1.6.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isFailed) Icons.Filled.Warning else Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = if (isFailed) Color(0xFFB45309) else GuideMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "${message.toolEvents.size} 项工具记录",
-                    color = Color(0xFF969BA1),
-                    fontSize = 11.sp
+                    label,
+                    color = GuideMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
                 )
-            } else if (!isRunning) {
-                Spacer(Modifier.width(8.dp))
-                Text("查看处理过程", color = Color(0xFF969BA1), fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    painter = painterResource(
+                        if (expanded) R.drawable.ic_guide_expand_less
+                        else R.drawable.ic_guide_expand_more
+                    ),
+                    contentDescription = if (expanded) "收起思考过程" else "展开思考过程",
+                    tint = Color(0xFF969BA1),
+                    modifier = Modifier.size(18.dp)
+                )
             }
-            Spacer(Modifier.width(5.dp))
-            Icon(
-                painter = painterResource(if (expanded) R.drawable.ic_guide_expand_less else R.drawable.ic_guide_expand_more),
-                contentDescription = if (expanded) "收起处理过程" else "展开处理过程",
-                tint = Color(0xFF969BA1),
-                modifier = Modifier.size(18.dp)
-            )
-        }
         }
 
         AnimatedVisibility(
@@ -425,42 +457,36 @@ private fun ThinkingProcess(message: ConversationMessage) {
             exit = fadeOut() + shrinkVertically()
         ) {
             Column(
-                Modifier
+                modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 1.dp, top = 5.dp, bottom = 5.dp)
+                    .padding(start = 10.dp, top = 5.dp, bottom = 5.dp)
+                    .drawBehind {
+                        drawLine(
+                            color = GuideMuted.copy(alpha = 0.35f),
+                            start = Offset.Zero,
+                            end = Offset(0f, size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                    .padding(start = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Text("处理摘要", color = GuideInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    message.decisionSummary.ifBlank {
-                        message.processSummary.ifBlank {
-                            if (isRunning) "本地模型正在处理你的请求。" else "本轮处理已结束。"
+                timelineItems.forEach { item ->
+                    when (item) {
+                        is ThoughtTimelineItem.Thought -> {
+                            if (item.text.isNotBlank()) {
+                                Text(
+                                    item.text,
+                                    color = GuideMuted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
                         }
-                    },
-                    color = GuideInk,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(10.dp))
-                Text("工具调用记录", color = GuideInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                if (message.toolEvents.isEmpty()) {
-                    Text(
-                        if (isRunning) "目前还没有发生工具调用。" else "本轮没有调用 Android 工具。",
-                        color = GuideInk,
-                        fontSize = 12.sp
-                    )
-                } else {
-                    message.toolEvents.forEach { event ->
-                        ToolEventRow(event)
+
+                        is ThoughtTimelineItem.ToolStep -> ToolEventRow(item.event)
                     }
                 }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "这里只展示面向用户的处理说明和实际发生的工具调用，不展示模型内部隐含推理。",
-                    color = GuideInk,
-                    fontSize = 10.sp
-                )
             }
         }
     }
