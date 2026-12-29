@@ -193,7 +193,9 @@ class GuideAccessibilityService : AccessibilityService() {
             event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) return
 
-        val foreground = currentForegroundPackage() ?: event.packageName?.toString()
+        // Do not treat the event's packageName as foreground proof: it may arrive
+        // before WindowManager publishes the target app's active window.
+        val foreground = currentForegroundPackage()
         foregroundWaiters.forEach { waiter -> runCatching { waiter(foreground) } }
     }
 
