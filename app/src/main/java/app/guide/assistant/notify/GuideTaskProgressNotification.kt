@@ -37,10 +37,15 @@ object GuideTaskProgressNotification {
     private var lastPostedAt = 0L
 
     private val postRunnable = Runnable { postLatest() }
+    private val cancelRunnable = Runnable {
+        active = false
+        app?.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+    }
 
     fun start(context: Context, status: String = "正在思考…") {
         val ctx = context.applicationContext
         app = ctx
+        handler.removeCallbacks(cancelRunnable)
         active = true
         latestText = status.take(120).ifBlank { "正在处理请求…" }
         if (startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
@@ -60,6 +65,7 @@ object GuideTaskProgressNotification {
         active = false
         startedAt = 0L
         handler.removeCallbacks(postRunnable)
+        handler.removeCallbacks(cancelRunnable)
         handler.post {
             runCatching {
                 context.applicationContext
@@ -67,6 +73,16 @@ object GuideTaskProgressNotification {
                     ?.cancel(NOTIFICATION_ID)
             }
         }
+    }
+
+    /** Show a brief completed/stopped state before removing the ongoing notification. */
+    fun finish(context: Context, status: String = "本轮已结束") {
+        app = context.applicationContext
+        active = true
+        latestText = status.take(120).ifBlank { "本轮已结束" }
+        handler.removeCallbacks(cancelRunnable)
+        refresh(context, immediate = true)
+        handler.postDelayed(cancelRunnable, 2_200L)
     }
 
     private fun refresh(context: Context, immediate: Boolean = false) {
