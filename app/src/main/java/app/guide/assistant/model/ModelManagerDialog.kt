@@ -1,10 +1,7 @@
 package app.guide.assistant.model
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.app.NotificationManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +32,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
-fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) {
+fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}, onOpenPermissions: () -> Unit = {}) {
     val context = LocalContext.current
     val isChinese = LocalConfiguration.current.locales[0].language.startsWith("zh")
     val installer = remember { ModelScopeModelInstaller(context.applicationContext) }
@@ -61,25 +58,15 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            enqueueDownload()
-        } else {
-            errorMessage = if (isChinese) {
-                "需要允许“指南”发送通知，系统才能在后台显示下载进度。请在系统设置中开启通知权限。"
-            } else {
-                "Allow Guide to send notifications so Android can show background download progress."
-            }
-        }
-    }
-
     fun requestNotificationPermissionAndStart() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val runtimePermissionGranted = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        val appNotificationsEnabled =
+            context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
+
+        if (!runtimePermissionGranted || !appNotificationsEnabled) {
+            onOpenPermissions()
         } else {
             enqueueDownload()
         }
