@@ -5,11 +5,15 @@ import app.guide.assistant.core.AssistantReply
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Kotlin bridge to Alibaba MNN 3.6.2. Model weights remain in private app storage. */
 class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCloseable {
     @Volatile private var nativeHandle: Long = 0L
+    private val stopRequested = AtomicBoolean(false)
+
     override val isReady: Boolean get() = nativeHandle != 0L
+    val wasGenerationStopped: Boolean get() = stopRequested.get()
 
     suspend fun load() = withContext(Dispatchers.IO) {
         check(!isReady) { "MNN model is already loaded." }
@@ -17,29 +21,29 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
             "config.json", "llm.mnn", "llm.mnn.json", "llm.mnn.weight",
             "llm_config.json", "tokenizer.txt", "visual.mnn", "visual.mnn.weight"
         )
-        check(required.all { File(modelDirectory, it).isFile }) { "The Qwen3.5-4B-MNN model package is incomplete." }
+        check(required.all { File(modelDirectory, it).isFile }) {
+            "The Qwen3.5-4B-MNN model package is incomplete."
+        }
         val handle = MnnNative.nativeCreate(
             File(modelDirectory, "config.json").absolutePath,
             """
             You are Guide, a helpful on-device Android assistant. Respond clearly and naturally.
-            For phone-action requests, return ONLY a JSON object:
-            {"guide_actions":[...],"message":"brief user-facing result","reasoning_summary":"one concise sentence explaining the selected safe approach","done":true}
-            The reasoning_summary is a brief user-facing decision summary, not hidden chain-of-thought. Never reveal private internal reasoning, token-by-token thoughts, or speculative deliberation. State only the relevant intent classification and action choice.
+            For phone-action requests, put executable actions only in the final answer as one JSON object:
+            {"guide_actions":[...],"message":"brief user-facing result","reasoning_summary":"one concise user-facing decision sentence","done":true}
+            Do not put JSON action envelopes inside the thinking section. The reasoning_summary is a brief user-facing decision, not hidden chain-of-thought.
             Supported initial actions:
-            - {"type":"launch_app","app":"the app's visible name"}
+            - {"type":"launch_app","app":"the exact displayed app name or package from the supplied launcher list"}
             - {"type":"set_alarm","hour":7,"minute":30,"message":"optional label"}
             - {"type":"set_timer","seconds":300,"message":"optional label"}
             - {"type":"open_settings","setting":"wifi|bluetooth|display|sound|date_time|accessibility"}
             - {"type":"inspect_and_interact","task":"what to do inside the current foreground app"}
-            Command routing rules (keep these paths strictly separate):
-            1. If the user only asks to open, launch, or switch to one or more apps, emit only launch_app actions. Do not call inspect_and_interact and do not use AccessibilityService just to open an app.
-            2. If the user asks to do something inside an app (read its current screen, find information, tap a control, enter text, scroll, or navigate), first emit launch_app for the named app only when it is not already the foreground app, then emit inspect_and_interact for the in-app task. The host opens apps with Android launcher Intents; AccessibilityService is reserved for the subsequent in-app interaction.
-            3. If the user asks to open an Android settings page or invoke a supported system function, use open_settings, set_alarm, or set_timer rather than AccessibilityService.
-            4. For requests to open multiple apps only, emit one launch_app action per requested app, in the order requested.
-            5. For every phone-action request, include a short reasoning_summary explaining the user-facing decision in one sentence.
-            6. Emit only action types explicitly listed as supported. Never add commentary as fake action objects.
-            When the host prompt includes a "当前设备可启动应用清单", choose the requested app from that exact list and prefer its exact displayed label in the launch_app action. You may use its listed package name when that is more precise. Common names such as 微信/WeChat/Weixin and 高德/高德地图/Amap may refer to the same app; let the host's verified package alias mapping resolve them.
-            The host resolves visible launcher app names against Android launcher activities and invokes the exact launcher component. Never invent package names, shell commands, or arbitrary intents.
+            Command routing rules:
+            1. If the user only asks to open, launch, or switch to one or more apps, emit only launch_app actions. Do not use AccessibilityService just to open an app.
+            2. Choose app labels and package names only from the supplied current-device launcher inventory. Never invent package names or launcher targets.
+            3. If the user asks to do something inside an app, first emit launch_app only when needed, then inspect_and_interact for the in-app task.
+            4. For multiple apps, emit one launch_app action per app in the requested order.
+            5. Emit only supported action types. Keep all actions and JSON outside the thinking section.
+            6. For system settings or supported system functions, use open_settings, set_alarm, or set_timer.
             When the host supplies an accessibility node tree, output one safe action at a time:
             {"type":"click_node","path":"0.1"}, {"type":"long_click_node","path":"0.1"},
             {"type":"scroll_forward","path":"0.1"}, {"type":"scroll_backward","path":"0.1"},
@@ -56,10 +60,42 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
         nativeHandle = handle
     }
 
-    override suspend fun generate(prompt: String): AssistantReply = withContext(Dispatchers.IO) {
+    /**
+     * Generates on an IO thread and forwards UTF-8 text chunks synchronously.
+     * Returning true from onProgress or calling requestStopGeneration() stops
+     * the native one-token decode loop after the current token.
+     */
+    suspend fun generateStream(
+        prompt: String,
+        onProgress: (String?) -> Boolean
+    ): String = withContext(Dispatchers.IO) {
         val handle = nativeHandle
         check(handle != 0L) { "The local model is not loaded." }
-        AssistantReply(MnnNative.nativeGenerate(handle, prompt, 1024))
+        stopRequested.set(false)
+        MnnNative.nativeGenerate(
+            handle,
+            prompt,
+            1024,
+            MnnNative.ProgressCallback { chunk ->
+                val callbackStop = onProgress(chunk)
+                stopRequested.get() || callbackStop
+            }
+        )
+    }
+
+    fun requestStopGeneration() {
+        stopRequested.set(true)
+    }
+
+    override suspend fun generate(prompt: String): AssistantReply {
+        // Non-chat call sites (for example, a second model pass after reading an
+        // accessibility tree or screenshot) also receive only the final body.
+        val processor = ThinkStreamProcessor().apply { begin() }
+        generateStream(prompt) { chunk ->
+            processor.process(chunk)
+            false
+        }
+        return AssistantReply(processor.normalStringBuilder.toString())
     }
 
     suspend fun understandScreenshot(task: String, pngBytes: ByteArray): String = withContext(Dispatchers.IO) {
@@ -77,18 +113,36 @@ class MnnLocalEngine(private val modelDirectory: File) : AssistantEngine, AutoCl
 
     override fun close() {
         val handle = nativeHandle
-        if (handle != 0L) { nativeHandle = 0L; MnnNative.nativeRelease(handle) }
+        if (handle != 0L) {
+            nativeHandle = 0L
+            MnnNative.nativeRelease(handle)
+        }
     }
 }
 
 internal object MnnNative {
+    fun interface ProgressCallback {
+        fun onProgress(chunk: String?): Boolean
+    }
+
     init {
         System.loadLibrary("MNN")
         System.loadLibrary("guide_mnn_jni")
     }
+
     external fun nativeCreate(configPath: String, systemPrompt: String): Long
-    external fun nativeGenerate(handle: Long, userText: String, maxNewTokens: Int): String
-    external fun nativeGenerateWithImage(handle: Long, userText: String, pngBytes: ByteArray, maxNewTokens: Int): String
+    external fun nativeGenerate(
+        handle: Long,
+        userText: String,
+        maxNewTokens: Int,
+        callback: ProgressCallback
+    ): String
+    external fun nativeGenerateWithImage(
+        handle: Long,
+        userText: String,
+        pngBytes: ByteArray,
+        maxNewTokens: Int
+    ): String
     external fun nativeReset(handle: Long)
     external fun nativeRelease(handle: Long)
 }

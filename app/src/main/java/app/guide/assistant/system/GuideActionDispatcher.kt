@@ -30,7 +30,7 @@ class GuideActionDispatcher(
 
     private companion object {
         const val MAX_ACTIONS_PER_TURN = 8
-        const val MAX_LAUNCHER_CONTEXT_APPS = 80
+        // Keys are normalized with normalizeAppKey(): lowercase and no spaces/punctuation.
         val APP_PACKAGE_ALIASES = mapOf(
             "微信" to "com.tencent.mm",
             "wechat" to "com.tencent.mm",
@@ -43,7 +43,14 @@ class GuideActionDispatcher(
             "qq" to "com.tencent.mobileqq",
             "腾讯qq" to "com.tencent.mobileqq",
             "百度地图" to "com.baidu.BaiduMap",
-            "baidu map" to "com.baidu.BaiduMap"
+            "baidu map" to "com.baidu.BaiduMap",
+            "baidumap" to "com.baidu.BaiduMap",
+            "chrome" to "com.android.chrome",
+            "googlechrome" to "com.android.chrome",
+            "谷歌浏览器" to "com.android.chrome",
+            "edge" to "com.microsoft.emmx",
+            "microsoftedge" to "com.microsoft.emmx",
+            "edge浏览器" to "com.microsoft.emmx"
         )
         const val MAX_ACTION_JSON_CHARS = 64 * 1024
         const val MAX_RESULT_SUMMARY_CHARS = 180
@@ -212,33 +219,42 @@ class GuideActionDispatcher(
      * Only entries marked launchable should be selected for launch_app actions.
      */
     fun promptWithLauncherInventory(userText: String): String {
-        val openIntentPattern = Regex("(?i)(打开|启动|运行|切换到|进入|open|launch|start)\\s*")
-        if (!openIntentPattern.containsMatchIn(userText)) return userText
-        val inventory = packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
-            .asSequence()
-            .filter { it.packageName != appContext.packageName }
-            .map { appInfo ->
-                val label = runCatching { packageManager.getApplicationLabel(appInfo).toString() }
-                    .getOrDefault(appInfo.packageName)
-                val launchable = packageManager.getLaunchIntentForPackage(appInfo.packageName) != null
-                Triple(label, appInfo.packageName, launchable)
+        // Query real desktop-launchable apps before every model turn so the model
+        // never has to guess which apps actually exist on this device.
+
+        // Use only real launcher activities: do not inject hidden/system packages
+        // that have no desktop entry into the model's app-selection context.
+        val targets = findLauncherTargets()
+            .filter { it.label.isNotBlank() }
+            .distinctBy { it.packageName }
+        if (targets.isEmpty()) {
+            return buildString {
+                appendLine("用户原始请求：")
+                appendLine(userText)
+                appendLine()
+                append("当前设备没有查询到 MAIN + LAUNCHER 桌面应用入口。不要猜测包名或应用；请提示用户检查 Guide 的应用列表可见性和系统后台弹出界面设置。")
             }
-            .filter { it.first.isNotBlank() }
-            .distinctBy { it.second }
-            .sortedBy { it.first.lowercase() }
-            .take(MAX_LAUNCHER_CONTEXT_APPS)
-            .joinToString("\n") { (label, packageName, launchable) ->
-                "$label | $packageName | ${if (launchable) "可启动" else "无直接启动入口"}"
-            }
-        if (inventory.isBlank()) return userText
+        }
+
+        val inventory = targets.joinToString("\n") { target ->
+            "${target.label} | ${target.packageName}"
+        }
+        val smallInventoryHint = if (targets.size < 5) {
+            "注意：系统只返回了 ${targets.size} 个桌面应用入口，数量异常偏少。若目标应用不在清单中，请提示用户检查系统设置中的“获取应用列表/应用可见性”和“后台弹出界面”相关开关（不同国产 ROM 的名称可能不同）。"
+        } else {
+            ""
+        }
         return buildString {
             appendLine("用户原始请求：")
             appendLine(userText)
             appendLine()
-            appendLine("当前设备已安装应用清单（显示名称 | 包名 | 启动状态）：")
+            appendLine("当前设备真实可启动桌面应用清单（显示名称 | 包名）：")
             appendLine(inventory)
             appendLine()
-            append("应用选择规则：只能选择标记为“可启动”的应用执行 launch_app；优先使用清单中的精确显示名称或对应包名。不要猜测清单外的包名。")
+            if (smallInventoryHint.isNotBlank()) {
+                appendLine(smallInventoryHint)
+            }
+            append("应用选择规则：只能从清单中选择；优先使用精确显示名称或包名；不得猜测清单外的应用。")
         }
     }
 
@@ -275,34 +291,84 @@ class GuideActionDispatcher(
         }
     }
 
+    private fun launcherInventoryWarning(count: Int): String =
+        if (count < 5) {
+            "系统目前只查询到 $count 个桌面应用入口，数量偏少。若应用列表不完整，请在系统设置中检查 Guide 的“获取应用列表/应用可见性”和“后台弹出界面”相关权限开关（不同 ColorOS 版本名称可能不同）。"
+        } else {
+            ""
+        }
+
     private fun launchApp(appName: String): String {
         if (appName.isBlank()) return "没有识别到要打开的应用名称。"
+
         val targets = findLauncherTargets()
+            .filter { it.label.isNotBlank() }
+            .distinctBy { it.packageName }
+        val inventoryWarning = launcherInventoryWarning(targets.size)
         val requestedKey = normalizeAppKey(appName)
-        val aliasPackage = APP_PACKAGE_ALIASES[appName.trim().lowercase()]
-            ?: APP_PACKAGE_ALIASES[requestedKey]
+
+        // Priority 1: exact package-name match, then exact known alias -> package.
+        val packageMatches = targets.filter {
+            it.packageName.equals(appName.trim(), ignoreCase = true)
+        }
+        val aliasPackage = APP_PACKAGE_ALIASES[requestedKey]
+        val aliasMatches = if (packageMatches.isEmpty() && aliasPackage != null) {
+            targets.filter { it.packageName.equals(aliasPackage, ignoreCase = true) }
+        } else {
+            emptyList()
+        }
+
+        // Priority 2: exact launcher label (case-insensitive, normalized fallback).
+        val exactLabelMatches = if (packageMatches.isEmpty() && aliasMatches.isEmpty()) {
+            targets.filter {
+                it.label.equals(appName.trim(), ignoreCase = true) ||
+                    normalizeAppKey(it.label) == requestedKey
+            }
+        } else {
+            emptyList()
+        }
+
+        // Priority 3: case-insensitive contains matching, with explicit disambiguation.
+        val fuzzyMatches = if (
+            packageMatches.isEmpty() &&
+            aliasMatches.isEmpty() &&
+            exactLabelMatches.isEmpty()
+        ) {
+            targets.filter { target ->
+                val label = target.label
+                label.contains(appName.trim(), ignoreCase = true) ||
+                    appName.trim().contains(label, ignoreCase = true) ||
+                    normalizeAppKey(label).contains(requestedKey) ||
+                    requestedKey.contains(normalizeAppKey(label))
+            }
+        } else {
+            emptyList()
+        }
+
         val matches = when {
-            targets.any { it.packageName.equals(appName, ignoreCase = true) } ->
-                targets.filter { it.packageName.equals(appName, ignoreCase = true) }
-            aliasPackage != null && targets.any { it.packageName.equals(aliasPackage, ignoreCase = true) } ->
-                targets.filter { it.packageName.equals(aliasPackage, ignoreCase = true) }
-            else -> {
-                val exact = targets.filter {
-                    it.label.equals(appName, ignoreCase = true) ||
-                        normalizeAppKey(it.label) == requestedKey ||
-                        it.packageName.equals(appName, ignoreCase = true)
-                }
-                if (exact.isNotEmpty()) exact else targets.filter {
-                    val labelKey = normalizeAppKey(it.label)
-                    labelKey.contains(requestedKey) || requestedKey.contains(labelKey)
-                }
+            packageMatches.isNotEmpty() -> packageMatches
+            aliasMatches.isNotEmpty() -> aliasMatches
+            exactLabelMatches.isNotEmpty() -> exactLabelMatches
+            else -> fuzzyMatches
+        }
+
+        if (matches.isEmpty()) {
+            return buildString {
+                append("没有找到名为“")
+                append(appName)
+                append("”的可启动桌面应用。")
+                if (inventoryWarning.isNotBlank()) append("\n").append(inventoryWarning)
             }
         }
-        if (matches.isEmpty()) return "没有找到名为“" + appName + "”的可启动应用。"
         if (matches.size > 1) {
-            return "“" + appName + "”匹配到多个应用：" +
-                matches.take(5).joinToString("、") { it.label } +
-                "。请明确要打开哪一个。"
+            return buildString {
+                append("“")
+                append(appName)
+                append("”匹配到多个应用，请选择：")
+                append(matches.take(8).joinToString("；") { "${it.label}（${it.packageName}）" })
+                append("。")
+                if (inventoryWarning.isNotBlank()) append("\n").append(inventoryWarning)
+            }
         }
 
         val target = matches.single()
@@ -310,15 +376,33 @@ class GuideActionDispatcher(
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(ComponentName(target.packageName, target.activityName))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (launchContext is Activity && !launchContext.isFinishing && !launchContext.isDestroyed) {
+
+            if (launchContext is Activity &&
+                !launchContext.isFinishing &&
+                !launchContext.isDestroyed
+            ) {
+                // A foreground Activity context avoids starting from an application
+                // context and does not need FLAG_ACTIVITY_NEW_TASK.
                 launchContext.startActivity(intent)
             } else {
+                // Non-Activity contexts require NEW_TASK and may still be subject
+                // to Android background-activity-start restrictions.
                 appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            "已请求 Android 启动：" + target.label + "。"
+
+            buildString {
+                append("已请求 Android 启动：")
+                append(target.label)
+                append("。")
+                if (inventoryWarning.isNotBlank()) append("\n").append(inventoryWarning)
+            }
         } catch (error: Exception) {
-            "启动“" + target.label + "”失败：" + error.javaClass.simpleName + "。"
+            val reasonCode = when (error) {
+                is SecurityException -> "APP_START_SECURITY_BLOCKED"
+                is android.content.ActivityNotFoundException -> "APP_START_TARGET_NOT_FOUND"
+                else -> "APP_START_FAILED_${error.javaClass.simpleName}"
+            }
+            "启动“${target.label}”失败（${reasonCode}）。请确认应用仍已安装并允许系统启动。"
         }
     }
 
