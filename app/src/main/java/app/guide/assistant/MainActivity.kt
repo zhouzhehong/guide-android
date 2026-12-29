@@ -340,6 +340,7 @@ private fun GuideRoot(
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
     val engineState = remember { mutableStateOf<MnnLocalEngine?>(null) }
     val stopGenerationRequested = remember { AtomicBoolean(false) }
+    val accessibilityGlowActive = remember { AtomicBoolean(false) }
     val actionDispatcher = remember(activityContext, accessibilityBridgeClient) {
         GuideActionDispatcher(activityContext, accessibilityBridgeClient)
     }
@@ -511,17 +512,7 @@ private fun GuideRoot(
         generating = true
         saveActiveSession()
         GuideTaskProgressNotification.start(activityContext, "正在分析请求…")
-        val glowFinished = CompletableDeferred<Unit>()
-        scope.launch {
-            val started = accessibilityBridgeClient.setTaskGlow(true)
-            if (started) {
-                try {
-                    glowFinished.await()
-                } finally {
-                    accessibilityBridgeClient.setTaskGlow(false)
-                }
-            }
-        }
+        accessibilityGlowActive.set(false)
 
         scope.launch {
             try {
@@ -570,7 +561,10 @@ private fun GuideRoot(
                                         thinkingText = thinkingText,
                                         thinkingFinishedTime = streamProcessor.thinkTimeMs,
                                         timeline = createTimeline(thinkingText, current.toolEvents),
-                                        processSummary = if (streamProcessor.isThinking) {
+                                        processSummary = if (
+                                            streamProcessor.isThinking ||
+                                            streamProcessor.hasPendingReasoningPrelude
+                                        ) {
                                             "正在生成思考摘要。"
                                         } else {
                                             "正在生成最终回复。"
@@ -592,6 +586,12 @@ private fun GuideRoot(
                             activeEngine,
                             onToolEvent = { event ->
                                 appendToolEvent(assistantMessageId, event)
+                                if (event.toolName == "手机界面操作") {
+                                    val shouldGlow = event.status == ToolEventStatus.RUNNING
+                                    if (accessibilityGlowActive.getAndSet(shouldGlow) != shouldGlow) {
+                                        scope.launch { accessibilityBridgeClient.setTaskGlow(shouldGlow) }
+                                    }
+                                }
                                 updateAssistantMessage(assistantMessageId) { current ->
                                     current.copy(
                                         processSummary = if (event.status == ToolEventStatus.RUNNING) {
@@ -665,7 +665,9 @@ private fun GuideRoot(
             } finally {
                 generating = false
                 GuideTaskProgressNotification.stop(activityContext)
-                glowFinished.complete(Unit)
+                if (accessibilityGlowActive.getAndSet(false)) {
+                    accessibilityBridgeClient.setTaskGlow(false)
+                }
                 saveActiveSession()
                 if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
             }
