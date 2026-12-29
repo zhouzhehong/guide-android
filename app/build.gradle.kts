@@ -40,9 +40,15 @@ fun guideGitBlobSha1(file: java.io.File): String {
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
+val guidePingFangMediumFontFallbackUrl =
+    "https://cdn.jsdelivr.net/gh/refinec/PingFangSC@ec0d24064c7573bea6416b00d719d4ba5342a452/ttf/PingFangSC-Medium.ttf"
+
 val prepareGuidePingFangFont = tasks.register("prepareGuidePingFangFont") {
+    inputs.property(
+        "fontUrls",
+        listOf(guidePingFangMediumFontUrl, guidePingFangMediumFontFallbackUrl).joinToString("|")
+    )
     inputs.property("fontBlobSha", guidePingFangMediumBlobSha)
-    inputs.property("fontUrl", guidePingFangMediumFontUrl)
     outputs.file(guidePingFangFontFile)
     doLast {
         val target = guidePingFangFontFile.get().asFile
@@ -50,30 +56,58 @@ val prepareGuidePingFangFont = tasks.register("prepareGuidePingFangFont") {
 
         if (!target.isFile || guideGitBlobSha1(target) != guidePingFangMediumBlobSha) {
             val temporary = target.resolveSibling(target.name + ".part")
-            temporary.delete()
-            try {
-                val connection = URL(guidePingFangMediumFontUrl).openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout = 20_000
-                    connection.readTimeout = 60_000
-                    connection.inputStream.use { input ->
-                        temporary.outputStream().use { output ->
-                            input.copyTo(output, 64 * 1024)
+            val fontSources = listOf(guidePingFangMediumFontUrl, guidePingFangMediumFontFallbackUrl)
+            var lastDownloadError: Exception? = null
+            var downloadedAndVerified = false
+
+            // CI runners can intermittently time out while fetching the pinned font.
+            // Retry each pinned mirror and verify the Git blob SHA before accepting any bytes.
+            for (source in fontSources) {
+                for (attempt in 1..3) {
+                    temporary.delete()
+                    try {
+                        val connection = URL(source).openConnection() as HttpURLConnection
+                        try {
+                            connection.instanceFollowRedirects = true
+                            connection.connectTimeout = 45_000
+                            connection.readTimeout = 180_000
+                            connection.setRequestProperty("User-Agent", "Guide-Android-Build")
+                            connection.setRequestProperty("Accept", "application/octet-stream")
+                            val responseCode = connection.responseCode
+                            check(responseCode in 200..299) {
+                                "Font server returned HTTP $responseCode."
+                            }
+                            connection.inputStream.use { input ->
+                                temporary.outputStream().use { output ->
+                                    input.copyTo(output, 64 * 1024)
+                                }
+                            }
+                        } finally {
+                            connection.disconnect()
+                        }
+
+                        check(guideGitBlobSha1(temporary) == guidePingFangMediumBlobSha) {
+                            "PingFang SC Medium font verification failed for pinned source $source."
+                        }
+                        downloadedAndVerified = true
+                        break
+                    } catch (error: Exception) {
+                        lastDownloadError = error
+                        temporary.delete()
+                        if (attempt < 3) {
+                            Thread.sleep(2_000L * attempt)
                         }
                     }
-                } finally {
-                    connection.disconnect()
                 }
-                check(guideGitBlobSha1(temporary) == guidePingFangMediumBlobSha) {
-                    "PingFang SC Medium font verification failed; refusing to package an unexpected font asset."
-                }
-                check(temporary.renameTo(target)) {
-                    "Could not atomically place the verified PingFang SC Medium font resource."
-                }
-            } catch (error: Exception) {
-                temporary.delete()
-                target.delete()
-                throw error
+                if (downloadedAndVerified) break
+            }
+
+            check(downloadedAndVerified) {
+                "Unable to download the pinned PingFang SC Medium font after retrying both mirrors. " +
+                    "Last error: ${lastDownloadError?.javaClass?.simpleName ?: "unknown"}."
+            }
+            check(temporary.renameTo(target)) {
+                "Could not atomically place the verified PingFang SC Medium font resource."
             }
         }
     }
