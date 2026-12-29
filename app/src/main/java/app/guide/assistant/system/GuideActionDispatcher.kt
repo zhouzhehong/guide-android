@@ -41,7 +41,6 @@ class GuideActionDispatcher(
             "pay", "payment", "transfer", "purchase", "delete", "remove account",
             "change password"
         )
-        val RETRY_DELAYS_MS = longArrayOf(250L, 500L, 1_000L, 2_000L, 3_000L)
         val SENSITIVE_FIELD_PATTERN = Regex("""(?i)(token|password|secret|key)=\S+""")
     }
 
@@ -61,7 +60,7 @@ class GuideActionDispatcher(
                     "打开应用",
                     "通过 Android 启动指定应用",
                     onToolEvent
-                ) { launchApp(action.optString("app").trim()) }.also { delay(400L) }
+                ) { launchApp(action.optString("app").trim()) }
 
                 "set_alarm" -> track(
                     "设置闹钟",
@@ -263,19 +262,10 @@ class GuideActionDispatcher(
 
     private suspend fun inspectAndInteract(task: String, engine: MnnLocalEngine): String {
         if (task.isBlank()) return "没有提供应用内操作目标。"
-        delay(900L)
 
-        var serviceConnected = accessibilityBridgeClient.isServiceConnected()
-        for ((attempt, waitMs) in RETRY_DELAYS_MS.withIndex()) {
-            if (serviceConnected) break
-            delay(waitMs)
-            serviceConnected = accessibilityBridgeClient.isServiceConnected()
-            GuideAccessibilityLifecycleLog.record(
-                appContext,
-                "dispatcher:bridge_recheck attempt=" + (attempt + 1) +
-                    " service_connected=" + serviceConnected
-            )
-        }
+        // Accessibility binding is system-managed. Query its current state immediately;
+        // do not sleep or poll on an app-defined retry schedule.
+        val serviceConnected = accessibilityBridgeClient.isServiceConnected()
         if (!serviceConnected) {
             return if (GuideAccessibilityService.isEnabled(appContext)) {
                 "Android 系统仍记录着无障碍授权，但独立服务进程尚未连接。无需重复开启授权；请检查系统无障碍服务状态后重试。"
