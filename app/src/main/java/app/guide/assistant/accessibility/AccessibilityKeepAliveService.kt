@@ -385,6 +385,29 @@ internal object GuideAccessibilityLifecycleLog {
         }
 
         output.appendLine()
+        output.appendLine("[running_app_processes]")
+        val runningProcesses = runCatching {
+            activityManager?.runningAppProcesses.orEmpty().filter { process ->
+                process.processName == context.packageName ||
+                    process.processName.startsWith(context.packageName + ":")
+            }
+        }.getOrDefault(emptyList())
+        if (runningProcesses.isEmpty()) {
+            output.appendLine("no_own_running_processes_visible_to_activity_manager")
+        } else {
+            runningProcesses.forEach { process ->
+                output.appendLine(
+                    "process=${process.processName.take(120)}" +
+                        "\tpid=${process.pid}" +
+                        "\timportance=${process.importance}" +
+                        "\timportance_reason_code=${process.importanceReasonCode}" +
+                        "\timportance_reason_pid=${process.importanceReasonPid}" +
+                        "\tlast_trim_level=${process.lastTrimLevel}"
+                )
+            }
+        }
+
+        output.appendLine()
         output.appendLine("[lifecycle_log]")
         val logFile = File(context.filesDir, FILE_NAME)
         val lifecycleText = if (logFile.exists()) {
