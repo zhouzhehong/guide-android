@@ -35,6 +35,8 @@ class AccessibilityBridgeService : Service() {
         const val CMD_TAP = 5
         const val CMD_SWIPE = 6
         const val CMD_SCREENSHOT = 7
+        const val CMD_WAIT_FOREGROUND_PACKAGE = 8
+        const val CMD_TASK_GLOW = 9
 
         const val KEY_CONNECTED = "connected"
         const val KEY_SERVICE_PID = "service_pid"
@@ -51,6 +53,9 @@ class AccessibilityBridgeService : Service() {
         const val KEY_END_X = "end_x"
         const val KEY_END_Y = "end_y"
         const val KEY_DURATION = "duration"
+        const val KEY_EXPECTED_PACKAGE = "expected_package"
+        const val KEY_TIMEOUT_MS = "timeout_ms"
+        const val KEY_ACTIVE = "active"
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -113,7 +118,8 @@ class AccessibilityBridgeService : Service() {
                 val result = service?.performNodeAction(
                     message.data.getString(KEY_PATH).orEmpty(),
                     message.data.getString(KEY_ACTION).orEmpty(),
-                    message.data.getString(KEY_TEXT)
+                    message.data.getString(KEY_TEXT),
+                    message.data.getString(KEY_EXPECTED_PACKAGE)
                 ) == true
                 sendBoolean(replyTo, message, result)
             }
@@ -144,6 +150,22 @@ class AccessibilityBridgeService : Service() {
             )
 
             CMD_SCREENSHOT -> sendScreenshot(replyTo, message, service)
+
+            CMD_WAIT_FOREGROUND_PACKAGE -> {
+                val expected = message.data.getString(KEY_EXPECTED_PACKAGE).orEmpty()
+                val timeoutMs = message.data.getLong(KEY_TIMEOUT_MS, 5_000L).coerceIn(250L, 8_000L)
+                scope.launch {
+                    val arrived = service?.awaitForegroundPackage(expected, timeoutMs) == true
+                    sendBoolean(replyTo, message, arrived)
+                }
+            }
+
+            CMD_TASK_GLOW -> {
+                val active = message.data.getBoolean(KEY_ACTIVE, false)
+                service?.setTaskGlow(active)
+                sendBoolean(replyTo, message, service != null)
+            }
+
             else -> sendReply(replyTo, message, Bundle().apply {
                 putBoolean(KEY_RESULT, false)
                 putString(KEY_ERROR, "unsupported_command")
