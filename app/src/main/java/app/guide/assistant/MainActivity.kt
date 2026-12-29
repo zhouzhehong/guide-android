@@ -436,7 +436,8 @@ private fun GuideRoot(
                     updateAssistantMessage(assistantMessageId) {
                         it.copy(processSummary = "正在分析请求并生成回答。")
                     }
-                    val rawAnswer = activeEngine.generate(userText).text
+                    val modelPrompt = actionDispatcher.promptWithLauncherInventory(userText)
+                    val rawAnswer = activeEngine.generate(modelPrompt).text
                     updateAssistantMessage(assistantMessageId) {
                         it.copy(processSummary = "模型已生成回答，正在检查是否需要执行 Android 操作。")
                     }
