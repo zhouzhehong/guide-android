@@ -373,21 +373,28 @@ class GuideActionDispatcher(
 
         val target = matches.single()
         return try {
+            // Match the Android launcher task behavior. NEW_TASK ensures that a
+            // third-party app is launched into its own task instead of being
+            // nested inside Guide's task. RESET_TASK_IF_NEEDED lets Android bring
+            // an existing target task forward in its normal launcher state.
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(ComponentName(target.packageName, target.activityName))
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
 
             if (launchContext is Activity &&
                 !launchContext.isFinishing &&
                 !launchContext.isDestroyed
             ) {
-                // A foreground Activity context avoids starting from an application
-                // context and does not need FLAG_ACTIVITY_NEW_TASK.
+                // Keep the visible Activity context so Android can honor the
+                // foreground launch, while NEW_TASK separates the app task.
                 launchContext.startActivity(intent)
             } else {
-                // Non-Activity contexts require NEW_TASK and may still be subject
-                // to Android background-activity-start restrictions.
-                appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // Non-Activity contexts also use the same launcher task flags.
+                appContext.startActivity(intent)
             }
 
             buildString {
