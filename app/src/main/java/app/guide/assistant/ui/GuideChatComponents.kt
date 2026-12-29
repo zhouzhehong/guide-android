@@ -564,9 +564,10 @@ internal fun GuideConversationSidebar(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val filtered = remember(sessions, searchQuery) {
-        if (searchQuery.isBlank()) sessions
-        else sessions.filter { session ->
+    val sessionsSnapshot = sessions.toList()
+    val filtered = remember(sessionsSnapshot, searchQuery) {
+        if (searchQuery.isBlank()) sessionsSnapshot
+        else sessionsSnapshot.filter { session ->
             session.title.contains(searchQuery, ignoreCase = true) ||
                 session.messages.any { it.text.contains(searchQuery, ignoreCase = true) }
         }
