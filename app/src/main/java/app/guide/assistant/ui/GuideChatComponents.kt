@@ -76,7 +76,7 @@ import kotlinx.coroutines.flow.collect
 
 private val GuideInk = Color(0xFF202124)
 private val GuideMuted = Color(0xFF73777D)
-private val GuideLine = Color(0xFFE7E8EB)
+private val GuideLine = Color(0xFF202124)
 private val GuideSoft = Color(0xFFF4F5F6)
 private val GuideWhite = Color.White
 
@@ -97,9 +97,7 @@ data class ConversationMessage(
 
 @Composable
 internal fun GuideTopBar(
-    modelLabel: String,
     onMenuModel: () -> Unit,
-    onVoice: () -> Unit,
     onNewChat: () -> Unit,
     onOpenPermissions: () -> Unit,
     onExportDiagnostics: () -> Unit
@@ -109,18 +107,18 @@ internal fun GuideTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(56.dp)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
             GuideFluidSurface(
                 onClick = { menuExpanded = true },
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(44.dp),
                 shape = CircleShape,
                 color = GuideWhite,
-                border = BorderStroke(1.dp, GuideLine),
-                shadowElevation = 1.dp
+                border = BorderStroke(0.75.dp, GuideLine),
+                shadowElevation = 0.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Menu, contentDescription = "菜单", tint = GuideInk, modifier = Modifier.size(19.dp))
@@ -161,51 +159,6 @@ internal fun GuideTopBar(
             }
         }
 
-        Spacer(Modifier.weight(1f))
-
-        GuideFluidSurface(
-            onClick = onMenuModel,
-            shape = RoundedCornerShape(22.dp),
-            color = GuideWhite,
-            border = BorderStroke(1.dp, GuideLine),
-            shadowElevation = 1.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF9CA3AF))
-                )
-                Text(
-                    modelLabel,
-                    color = GuideMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                Icon(painterResource(R.drawable.ic_guide_expand_more), contentDescription = null, tint = GuideMuted, modifier = Modifier.size(16.dp))
-            }
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        GuideFluidSurface(
-            onClick = onVoice,
-            modifier = Modifier.size(38.dp),
-            shape = CircleShape,
-            color = GuideWhite,
-            border = BorderStroke(1.dp, GuideLine),
-            shadowElevation = 1.dp
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_mic_24), contentDescription = "语音输入", tint = GuideInk, modifier = Modifier.size(18.dp))
-            }
-        }
     }
 }
 
@@ -275,9 +228,9 @@ internal fun GuideComposer(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(27.dp),
+            shape = RoundedCornerShape(30.dp),
             color = GuideWhite,
-            border = BorderStroke(1.dp, Color(0xFFE1E3E6)),
+            border = BorderStroke(0.75.dp, GuideLine),
             shadowElevation = 2.dp
         ) {
             Column(
@@ -325,7 +278,7 @@ internal fun GuideComposer(
                     Spacer(Modifier.width(9.dp))
                     GuideFluidSurface(
                         onClick = onModel,
-                        shape = RoundedCornerShape(15.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = GuideWhite,
                         border = BorderStroke(1.dp, GuideLine),
                         shadowElevation = 1.dp
@@ -387,7 +340,7 @@ internal fun GuideMessageItem(message: ConversationMessage) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
                 modifier = Modifier.fillMaxWidth(0.9f),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = Color(0xFFF1F2F3)
             ) {
                 Text(
@@ -655,7 +608,7 @@ private fun SettingsRow(
     GuideFluidSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(17.dp),
+        shape = RoundedCornerShape(20.dp),
         color = GuideWhite,
         border = BorderStroke(1.dp, GuideLine),
         shadowElevation = 1.dp
@@ -679,7 +632,7 @@ private fun GuideFluidSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(16.dp),
     color: Color = GuideWhite,
-    border: BorderStroke? = BorderStroke(1.dp, GuideLine),
+    border: BorderStroke? = BorderStroke(0.75.dp, GuideLine),
     shadowElevation: Dp = 1.dp,
     enabled: Boolean = true,
     content: @Composable () -> Unit
@@ -753,7 +706,7 @@ internal fun GuideInfoDialog(
         confirmButton = {
             GuideFluidSurface(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = GuideWhite,
                 border = BorderStroke(1.dp, GuideLine),
                 shadowElevation = 1.dp
@@ -766,6 +719,6 @@ internal fun GuideInfoDialog(
             }
         },
         containerColor = GuideWhite,
-        shape = RoundedCornerShape(22.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }
