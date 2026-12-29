@@ -98,7 +98,6 @@ import app.guide.assistant.system.ToolExecutionEvent
 import app.guide.assistant.system.ToolEventStatus
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -366,7 +365,7 @@ private fun GuideRoot(
         } else {
             null
         }
-        accessibilityConnected = status?.connected == true
+        accessibilityConnected = status?.connected == true && status.readableNodeCount > 0
         accessibilityCapabilityStatus = when {
             !accessibilitySetupComplete || !accessibilitySystemEnabled ->
                 "无障碍尚未授权或已在系统设置中关闭。"
