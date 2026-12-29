@@ -266,7 +266,9 @@ class GuideAccessibilityService : AccessibilityService() {
     }
 
     private fun activeWindowRoot(): AccessibilityNodeInfo? {
-        rootInActiveWindow?.let { return it }
+        rootInActiveWindow
+            ?.takeIf { it.isVisibleToUser && !it.packageName.isNullOrEmpty() }
+            ?.let { return it }
         val currentWindows = runCatching { windows.sortedByDescending { it.layer } }.getOrDefault(emptyList())
         val ordered = currentWindows.filter {
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM
