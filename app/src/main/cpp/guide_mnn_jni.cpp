@@ -84,6 +84,10 @@ jstring toJavaUtf8(JNIEnv* env, const std::string& value) {
         }
     }
 
+    if (utf16.empty()) {
+        static const jchar empty = 0;
+        return env->NewString(&empty, 0);
+    }
     return env->NewString(utf16.data(), static_cast<jsize>(utf16.size()));
 }
 
