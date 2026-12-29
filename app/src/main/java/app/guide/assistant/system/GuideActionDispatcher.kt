@@ -1,5 +1,6 @@
 package app.guide.assistant.system
 
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -23,11 +24,27 @@ class GuideActionDispatcher(
     private val accessibilityBridgeClient: GuideAccessibilityBridgeClient
 ) {
     private val appContext = context.applicationContext
+    private val launchContext = context
     private val packageManager = appContext.packageManager
     private val nextEventId = AtomicLong(1L)
 
     private companion object {
         const val MAX_ACTIONS_PER_TURN = 8
+        const val MAX_LAUNCHER_CONTEXT_APPS = 80
+        val APP_PACKAGE_ALIASES = mapOf(
+            "微信" to "com.tencent.mm",
+            "wechat" to "com.tencent.mm",
+            "weixin" to "com.tencent.mm",
+            "高德" to "com.autonavi.minimap",
+            "高德地图" to "com.autonavi.minimap",
+            "amap" to "com.autonavi.minimap",
+            "支付宝" to "com.eg.android.AlipayGphone",
+            "alipay" to "com.eg.android.AlipayGphone",
+            "qq" to "com.tencent.mobileqq",
+            "腾讯qq" to "com.tencent.mobileqq",
+            "百度地图" to "com.baidu.BaiduMap",
+            "baidu map" to "com.baidu.BaiduMap"
+        )
         const val MAX_ACTION_JSON_CHARS = 64 * 1024
         const val MAX_RESULT_SUMMARY_CHARS = 180
         val FAILURE_MARKERS = arrayOf(
@@ -50,19 +67,26 @@ class GuideActionDispatcher(
         onToolEvent: (ToolExecutionEvent) -> Unit = {},
         onProcessSummary: (String) -> Unit = {}
     ): String? {
-        val envelope = parseEnvelope(modelOutput) ?: return null
+        val envelope = parseEnvelope(modelOutput)
+        if (envelope == null) {
+            if (looksLikeActionRequest(modelOutput)) {
+                onProcessSummary("模型尝试生成手机操作指令，但返回格式无法解析；为避免误操作，本轮没有执行。")
+                return "我识别到这是一个手机操作请求，但模型返回的指令格式不正确，因此没有执行。请再试一次。"
+            }
+            return null
+        }
         envelope.reasoningSummary.takeIf { it.isNotBlank() }?.let(onProcessSummary)
         val actionCount = minOf(envelope.actions.size, MAX_ACTIONS_PER_TURN)
         val results = ArrayList<String>(actionCount)
 
         for (index in 0 until actionCount) {
             val action = envelope.actions[index]
-            val result = when (action.optString("type")) {
+            val result = when (normalizedActionType(action)) {
                 "launch_app" -> track(
                     "打开应用",
                     "通过 Android 启动指定应用",
                     onToolEvent
-                ) { launchApp(action.optString("app").trim()) }
+                ) { launchApp(actionAppIdentifier(action)) }
 
                 "set_alarm" -> track(
                     "设置闹钟",
@@ -97,6 +121,10 @@ class GuideActionDispatcher(
             results += "为控制执行范围，本轮最多执行 $MAX_ACTIONS_PER_TURN 项操作。"
         }
 
+        if (results.isEmpty() && envelope.actions.isNotEmpty()) {
+            onProcessSummary("模型返回了无法识别的动作类型；为避免误操作，本轮没有执行。")
+            return "模型返回的操作指令无法识别，本轮没有执行任何操作。请重试。"
+        }
         return buildString {
             if (envelope.message.isNotBlank()) append(envelope.message.trim())
             results.forEach { result ->
@@ -178,6 +206,31 @@ class GuideActionDispatcher(
 
     private data class LauncherTarget(val label: String, val packageName: String, val activityName: String)
 
+    /**
+     * Supplies a bounded list of real launcher apps for app-opening requests.
+     * This avoids asking the local model to guess the launcher label on the device.
+     */
+    fun promptWithLauncherInventory(userText: String): String {
+        val openIntentPattern = Regex("(?i)(打开|启动|运行|切换到|进入|open|launch|start)\\s*")
+        if (!openIntentPattern.containsMatchIn(userText)) return userText
+        val inventory = findLauncherTargets()
+            .asSequence()
+            .filter { it.label.isNotBlank() }
+            .distinctBy { it.packageName }
+            .take(MAX_LAUNCHER_CONTEXT_APPS)
+            .joinToString("\n") { target -> "${target.label} | ${target.packageName}" }
+        if (inventory.isBlank()) return userText
+        return buildString {
+            appendLine("用户原始请求：")
+            appendLine(userText)
+            appendLine()
+            appendLine("当前设备可启动应用清单（显示名称 | 包名）：")
+            appendLine(inventory)
+            appendLine()
+            append("应用选择规则：优先使用清单中的精确显示名称；必要时可使用清单中对应的包名。不要猜测清单外的包名。")
+        }
+    }
+
     private fun findLauncherTargets(): List<LauncherTarget> {
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return packageManager.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))
@@ -192,13 +245,47 @@ class GuideActionDispatcher(
             .distinctBy { it.packageName }
     }
 
+    private fun normalizeAppKey(value: String): String =
+        value.lowercase().replace(Regex("[\\s\\p{Punct}，。！？、（）【】《》·_-]+"), "")
+
+    private fun actionAppIdentifier(action: JSONObject): String {
+        val keys = listOf("app", "app_name", "package_name", "package", "pkg", "name", "target")
+        return keys.firstNotNullOfOrNull { key ->
+            action.optString(key).takeIf { it.isNotBlank() && it != "null" }
+        }?.trim().orEmpty()
+    }
+
+    private fun normalizedActionType(action: JSONObject): String {
+        val type = action.optString("type").trim().lowercase()
+        return when (type) {
+            "open_app", "start_app", "start_application", "launch", "open" ->
+                if (actionAppIdentifier(action).isNotBlank()) "launch_app" else type
+            else -> type
+        }
+    }
+
     private fun launchApp(appName: String): String {
         if (appName.isBlank()) return "没有识别到要打开的应用名称。"
         val targets = findLauncherTargets()
-        val exact = targets.filter { it.label.equals(appName, ignoreCase = true) }
-        val matches = if (exact.isNotEmpty()) exact else targets.filter {
-            it.label.contains(appName, ignoreCase = true) ||
-                appName.contains(it.label, ignoreCase = true)
+        val requestedKey = normalizeAppKey(appName)
+        val aliasPackage = APP_PACKAGE_ALIASES[appName.trim().lowercase()]
+            ?: APP_PACKAGE_ALIASES[requestedKey]
+        val matches = when {
+            targets.any { it.packageName.equals(appName, ignoreCase = true) } ->
+                targets.filter { it.packageName.equals(appName, ignoreCase = true) }
+            aliasPackage != null && targets.any { it.packageName.equals(aliasPackage, ignoreCase = true) } ->
+                targets.filter { it.packageName.equals(aliasPackage, ignoreCase = true) }
+            else -> {
+                val exact = targets.filter {
+                    it.label.equals(appName, ignoreCase = true) ||
+                        normalizeAppKey(it.label) == requestedKey ||
+                        it.packageName.equals(appName, ignoreCase = true)
+                }
+                if (exact.isNotEmpty()) exact else targets.filter {
+                    val labelKey = normalizeAppKey(it.label)
+                    labelKey.contains(requestedKey) || requestedKey.contains(labelKey)
+                }
+            }
         }
         if (matches.isEmpty()) return "没有找到名为“" + appName + "”的可启动应用。"
         if (matches.size > 1) {
@@ -213,7 +300,11 @@ class GuideActionDispatcher(
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(ComponentName(target.packageName, target.activityName))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            appContext.startActivity(intent)
+            if (launchContext is Activity && !launchContext.isFinishing && !launchContext.isDestroyed) {
+                launchContext.startActivity(intent)
+            } else {
+                appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             "已请求 Android 启动：" + target.label + "。"
         } catch (error: Exception) {
             "启动“" + target.label + "”失败：" + error.javaClass.simpleName + "。"
@@ -380,25 +471,70 @@ class GuideActionDispatcher(
         val reasoningSummary: String
     )
 
-    private fun parseEnvelope(output: String): ActionEnvelope? {
+    private fun looksLikeActionRequest(output: String): Boolean {
+        val value = output.lowercase()
+        return listOf(
+            "guide_actions", "\"actions\"", "\"launch_app\"", "\"open_app\"",
+            "\"start_app\"", "\"inspect_and_interact\""
+        ).any(value::contains)
+    }
+
+    private fun extractJsonObject(output: String): JSONObject? {
         if (output.length > MAX_ACTION_JSON_CHARS) return null
-        val start = output.indexOf('{')
-        val end = output.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching {
-            val json = JSONObject(output.substring(start, end + 1))
-            val array = json.optJSONArray("guide_actions") ?: json.optJSONArray("actions") ?: return null
+        var candidateStart = output.indexOf('{')
+        while (candidateStart >= 0) {
+            var depth = 0
+            var inString = false
+            var escaped = false
+            for (index in candidateStart until output.length) {
+                val char = output[index]
+                if (inString) {
+                    when {
+                        escaped -> escaped = false
+                        char == '\\' -> escaped = true
+                        char == '"' -> inString = false
+                    }
+                } else {
+                    when (char) {
+                        '"' -> inString = true
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) {
+                                val parsed = runCatching {
+                                    JSONObject(output.substring(candidateStart, index + 1))
+                                }.getOrNull()
+                                if (parsed != null) return parsed
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            candidateStart = output.indexOf('{', candidateStart + 1)
+        }
+        return null
+    }
+
+    private fun parseEnvelope(output: String): ActionEnvelope? {
+        val json = extractJsonObject(output) ?: return null
+        val array = json.optJSONArray("guide_actions") ?: json.optJSONArray("actions")
+        val actions = ArrayList<JSONObject>()
+        if (array != null) {
             val actionCount = minOf(array.length(), MAX_ACTIONS_PER_TURN + 1)
-            val actions = ArrayList<JSONObject>(actionCount)
             for (index in 0 until actionCount) {
                 array.optJSONObject(index)?.let(actions::add)
             }
-            ActionEnvelope(
-                actions = actions,
-                message = json.optString("message", ""),
-                done = json.optBoolean("done", false),
-                reasoningSummary = json.optString("reasoning_summary", "").take(240)
-            )
-        }.getOrNull()
+        } else {
+            json.optJSONObject("action")?.let(actions::add)
+            if (actions.isEmpty() && json.has("type")) actions += json
+        }
+        if (actions.isEmpty() && !json.has("message") && !json.has("reasoning_summary")) return null
+        return ActionEnvelope(
+            actions = actions,
+            message = json.optString("message", ""),
+            done = json.optBoolean("done", false),
+            reasoningSummary = json.optString("reasoning_summary", "").take(240)
+        )
     }
 }
