@@ -53,7 +53,7 @@ class ChatHistoryStore(context: Context) {
             buildList {
                 for (index in 0 until minOf(array.length(), MAX_SESSIONS)) {
                     val item = array.optJSONObject(index) ?: continue
-                    val id = item.optString("id").takeIf(String::isNotBlank) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
                     val messagesJson = item.optJSONArray("messages") ?: JSONArray()
                     val messages = ArrayList<ConversationMessage>()
                     for (messageIndex in 0 until minOf(messagesJson.length(), MAX_MESSAGES_PER_SESSION)) {
