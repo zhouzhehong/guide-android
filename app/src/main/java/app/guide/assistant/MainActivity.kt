@@ -17,7 +17,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
@@ -57,12 +55,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -85,7 +81,6 @@ import app.guide.assistant.system.GuideActionDispatcher
 import app.guide.assistant.ui.AccessibilitySetupScreen
 import app.guide.assistant.ui.ConversationMessage
 import app.guide.assistant.ui.ConversationProcessStatus
-import app.guide.assistant.ui.GuideBottomNavigation
 import app.guide.assistant.ui.GuideComposer
 import app.guide.assistant.ui.GuideEmptyState
 import app.guide.assistant.ui.GuideInfoDialog
@@ -97,8 +92,6 @@ import app.guide.assistant.ui.GuideTopBar
 import app.guide.assistant.ui.NotificationPermissionSetupScreen
 import app.guide.assistant.system.ToolExecutionEvent
 import app.guide.assistant.system.ToolEventStatus
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -346,8 +339,6 @@ private fun GuideRoot(
         GuideActionDispatcher(activityContext, accessibilityBridgeClient)
     }
     var generating by remember { mutableStateOf(false) }
-    val backdrop = rememberLayerBackdrop()
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -766,6 +757,7 @@ private fun GuideRoot(
                         saveActiveSession()
                         showSidebar = true
                     },
+                    onNewChat = ::beginNewChat,
                     title = "指南"
                 )
 
@@ -857,30 +849,6 @@ private fun GuideRoot(
                     )
                 }
 
-                if (!keyboardVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(76.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x00FFFFFF), Color(0xFFF7F8FA))
-                                )
-                            )
-                            .layerBackdrop(backdrop)
-                    )
-                }
-            }
-
-            if (!keyboardVisible) {
-                GuideBottomNavigation(
-                    backdrop = backdrop,
-                    selectedTab = selectedTab,
-                    onSelectTab = { selectedTab = it },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp)
-                )
             }
         }
     }
