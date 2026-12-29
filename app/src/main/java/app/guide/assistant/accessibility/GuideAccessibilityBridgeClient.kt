@@ -247,11 +247,42 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         remoteMessenger?.let { return it }
         withContext(Dispatchers.Main.immediate) { bind() }
         val signal = synchronized(lock) { connectionSignal }
-        return withTimeoutOrNull(BIND_TIMEOUT_MS) { signal.await() } ?: run {
-            GuideAccessibilityLifecycleLog.record(
-                appContext,
-                "main:bridge:bind_timeout_ms=$BIND_TIMEOUT_MS"
-            )
+        val connected = withTimeoutOrNull(BIND_TIMEOUT_MS) { signal.await() }
+        if (connected != null) return connected
+        // A null completion is a real bind failure/death callback, not a timeout.
+        if (signal.isCompleted) return remoteMessenger
+
+        return withContext(Dispatchers.Main.immediate) {
+            val expiredBinding = synchronized(lock) {
+                // Another caller may already have replaced this bind attempt.
+                if (connectionSignal !== signal || remoteMessenger != null) {
+                    null
+                } else {
+                    val binder = remoteBinder
+                    val recipient = remoteDeathRecipient
+                    val wasBound = isBound
+                    isBound = false
+                    remoteBinder = null
+                    remoteDeathRecipient = null
+                    remoteMessenger = null
+                    connectionSignal = CompletableDeferred()
+                    Triple(wasBound, binder, recipient)
+                }
+            }
+
+            if (expiredBinding != null) {
+                val (shouldUnbind, binder, recipient) = expiredBinding
+                if (binder != null && recipient != null) {
+                    runCatching { binder.unlinkToDeath(recipient, 0) }
+                }
+                if (shouldUnbind) {
+                    runCatching { appContext.unbindService(serviceConnection) }
+                }
+                GuideAccessibilityLifecycleLog.record(
+                    appContext,
+                    "main:bridge:bind_timeout_ms=$BIND_TIMEOUT_MS binding_released=true"
+                )
+            }
             remoteMessenger
         }
     }
