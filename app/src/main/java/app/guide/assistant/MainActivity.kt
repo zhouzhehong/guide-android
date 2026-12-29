@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
         if (accessibilitySystemEnabled.value) {
             accessibilityBridgeClient.bind()
         } else {
-            accessibilityBridgeClient.close()
+            accessibilityBridgeClient.unbind()
         }
     }
 
