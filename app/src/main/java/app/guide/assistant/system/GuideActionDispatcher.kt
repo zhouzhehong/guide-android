@@ -219,8 +219,8 @@ class GuideActionDispatcher(
      * Only entries marked launchable should be selected for launch_app actions.
      */
     fun promptWithLauncherInventory(userText: String): String {
-        val openIntentPattern = Regex("(?i)(打开|启动|运行|切换到|进入|open|launch|start)\\s*")
-        if (!openIntentPattern.containsMatchIn(userText)) return userText
+        // Query real desktop-launchable apps before every model turn so the model
+        // never has to guess which apps actually exist on this device.
 
         // Use only real launcher activities: do not inject hidden/system packages
         // that have no desktop entry into the model's app-selection context.
