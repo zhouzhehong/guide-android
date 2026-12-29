@@ -312,6 +312,7 @@ private fun GuideRoot(
         mutableStateOf(onboardingPrefs.getBoolean("notification_prompt_attempted", false))
     }
     var accessibilityConnected by remember { mutableStateOf(false) }
+    var accessibilityCapabilityStatus by remember { mutableStateOf("正在检查无障碍能力…") }
     var manualAccessibilityCheck by remember { mutableIntStateOf(0) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSidebar by rememberSaveable { mutableStateOf(false) }
@@ -360,9 +361,26 @@ private fun GuideRoot(
         accessibilityCheckRequest,
         manualAccessibilityCheck
     ) {
-        accessibilityConnected = accessibilitySetupComplete &&
-            accessibilitySystemEnabled &&
-            accessibilityBridgeClient.isServiceConnected()
+        val status = if (accessibilitySetupComplete && accessibilitySystemEnabled) {
+            accessibilityBridgeClient.getStatus()
+        } else {
+            null
+        }
+        accessibilityConnected = status?.connected == true
+        accessibilityCapabilityStatus = when {
+            !accessibilitySetupComplete || !accessibilitySystemEnabled ->
+                "无障碍尚未授权或已在系统设置中关闭。"
+            status == null ->
+                "暂时无法读取无障碍服务状态；请检查后重试。"
+            !status.connected ->
+                "系统仍保留无障碍授权，但服务实例尚未连接。"
+            status.readableNodeCount <= 0 ->
+                "服务已连接，但当前窗口没有读取到节点；截图只会作为最后备用方式。"
+            !status.gesturesAvailable ->
+                "节点读取正常（${status.readableNodeCount} 个节点），系统手势能力未报告可用；仍优先尝试节点动作。"
+            else ->
+                "节点读取正常（${status.readableNodeCount} 个节点），手势能力可用。"
+        }
     }
 
     LaunchedEffect(accessibilitySetupComplete, notificationGranted, liveUpdateGranted, permissionSetupDismissed) {
@@ -755,11 +773,7 @@ private fun GuideRoot(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             androidx.compose.material3.Text(
-                                if (accessibilitySystemEnabled) {
-                                    "系统授权仍开启，但无障碍服务实例暂未连接。"
-                                } else {
-                                    "Android 当前未确认无障碍授权处于开启状态。"
-                                },
+                                accessibilityCapabilityStatus,
                                 color = GuideForeground,
                                 fontSize = 11.sp,
                                 modifier = Modifier.weight(1f)
@@ -829,6 +843,7 @@ private fun GuideRoot(
                         modelLabel = "本地 Qwen 模型",
                         accessibilityEnabled = accessibilitySystemEnabled,
                         accessibilityConnected = accessibilityConnected,
+                        accessibilityStatusDetail = accessibilityCapabilityStatus,
                         notificationGranted = notificationGranted,
                         onModel = { showModel = true },
                         onPermissions = { showPermissionSetup = true },
