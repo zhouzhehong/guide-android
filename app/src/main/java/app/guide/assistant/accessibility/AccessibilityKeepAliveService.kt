@@ -176,8 +176,7 @@ class AccessibilityKeepAliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ensureNotificationChannel()
-        // Do not publish a notification here. Android may recreate a START_STICKY service with
+        // Do not create a channel or publish a notification here. Android may recreate a START_STICKY service with
         // a null intent after process death; the activation and accessibility gates must run
         // in onStartCommand before this service is promoted to foreground.
         GuideAccessibilityLifecycleLog.record(
@@ -205,7 +204,10 @@ class AccessibilityKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!foregroundStarted) startAsForeground()
+        if (!foregroundStarted) {
+            ensureNotificationChannel()
+            startAsForeground()
+        }
         GuideAccessibilityLifecycleLog.record(this, "keepalive:onStartCommand user_activated=true")
         handler.removeCallbacks(monitor)
         handler.post(monitor)
@@ -213,13 +215,19 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val accessibilityEnabled = GuideAccessibilityService.isEnabled(this)
+        val userActivated = AccessibilityUserActivation.isActivated(this)
         GuideAccessibilityLifecycleLog.record(
             this,
-            "keepalive:onTaskRemoved user_activated=${AccessibilityUserActivation.isActivated(this)}"
+            "keepalive:onTaskRemoved user_activated=$userActivated accessibility_enabled=$accessibilityEnabled"
         )
         // Removing the launcher task is not a user request to stop the feature. Keep the
         // foreground service alive while both explicit activation and system authorization hold.
-        if (!AccessibilityUserActivation.isActivated(this) || !GuideAccessibilityService.isEnabled(this)) {
+        if (!accessibilityEnabled) {
+            val cleared = AccessibilityUserActivation.setActivated(this, false)
+            GuideAccessibilityLifecycleLog.record(this, "keepalive:task_removed_permission_disabled activation_cleared=$cleared")
+        }
+        if (!userActivated || !accessibilityEnabled) {
             stopSelf()
             super.onTaskRemoved(rootIntent)
             return
