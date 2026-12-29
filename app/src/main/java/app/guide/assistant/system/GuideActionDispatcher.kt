@@ -207,27 +207,38 @@ class GuideActionDispatcher(
     private data class LauncherTarget(val label: String, val packageName: String, val activityName: String)
 
     /**
-     * Supplies a bounded list of real launcher apps for app-opening requests.
-     * This avoids asking the local model to guess the launcher label on the device.
+     * Supplies a bounded inventory of installed packages for app-opening requests.
+     * QUERY_ALL_PACKAGES makes this inventory broader than launcher-only visibility.
+     * Only entries marked launchable should be selected for launch_app actions.
      */
     fun promptWithLauncherInventory(userText: String): String {
         val openIntentPattern = Regex("(?i)(打开|启动|运行|切换到|进入|open|launch|start)\\s*")
         if (!openIntentPattern.containsMatchIn(userText)) return userText
-        val inventory = findLauncherTargets()
+        val inventory = packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
             .asSequence()
-            .filter { it.label.isNotBlank() }
-            .distinctBy { it.packageName }
+            .filter { it.packageName != appContext.packageName }
+            .map { appInfo ->
+                val label = runCatching { packageManager.getApplicationLabel(appInfo).toString() }
+                    .getOrDefault(appInfo.packageName)
+                val launchable = packageManager.getLaunchIntentForPackage(appInfo.packageName) != null
+                Triple(label, appInfo.packageName, launchable)
+            }
+            .filter { it.first.isNotBlank() }
+            .distinctBy { it.second }
+            .sortedBy { it.first.lowercase() }
             .take(MAX_LAUNCHER_CONTEXT_APPS)
-            .joinToString("\n") { target -> "${target.label} | ${target.packageName}" }
+            .joinToString("\n") { (label, packageName, launchable) ->
+                "$label | $packageName | ${if (launchable) "可启动" else "无直接启动入口"}"
+            }
         if (inventory.isBlank()) return userText
         return buildString {
             appendLine("用户原始请求：")
             appendLine(userText)
             appendLine()
-            appendLine("当前设备可启动应用清单（显示名称 | 包名）：")
+            appendLine("当前设备已安装应用清单（显示名称 | 包名 | 启动状态）：")
             appendLine(inventory)
             appendLine()
-            append("应用选择规则：优先使用清单中的精确显示名称；必要时可使用清单中对应的包名。不要猜测清单外的包名。")
+            append("应用选择规则：只能选择标记为“可启动”的应用执行 launch_app；优先使用清单中的精确显示名称或对应包名。不要猜测清单外的包名。")
         }
     }
 
