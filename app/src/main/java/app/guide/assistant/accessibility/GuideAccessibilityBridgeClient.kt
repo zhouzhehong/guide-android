@@ -363,6 +363,26 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
 
     suspend fun isServiceConnected(): Boolean = getStatus()?.connected == true
 
+    suspend fun awaitForegroundPackage(expectedPackage: String, timeoutMs: Long = 5_000L): Boolean {
+        val data = Bundle().apply {
+            putString(AccessibilityBridgeService.KEY_EXPECTED_PACKAGE, expectedPackage)
+            putLong(AccessibilityBridgeService.KEY_TIMEOUT_MS, timeoutMs)
+        }
+        return request(
+            AccessibilityBridgeService.CMD_WAIT_FOREGROUND_PACKAGE,
+            data,
+            timeoutMs = timeoutMs + 1_500L
+        )?.getBoolean(AccessibilityBridgeService.KEY_RESULT) == true
+    }
+
+    suspend fun setTaskGlow(active: Boolean): Boolean {
+        val data = Bundle().apply {
+            putBoolean(AccessibilityBridgeService.KEY_ACTIVE, active)
+        }
+        return request(AccessibilityBridgeService.CMD_TASK_GLOW, data)
+            ?.getBoolean(AccessibilityBridgeService.KEY_RESULT) == true
+    }
+
     suspend fun readActiveWindowSnapshot(): String? {
         val response = request(
             AccessibilityBridgeService.CMD_READ_SNAPSHOT,
@@ -381,11 +401,17 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         }
     }
 
-    suspend fun performNodeAction(path: String, action: String, text: String? = null): Boolean {
+    suspend fun performNodeAction(
+        path: String,
+        action: String,
+        text: String? = null,
+        expectedPackage: String? = null
+    ): Boolean {
         val data = Bundle().apply {
             putString(AccessibilityBridgeService.KEY_PATH, path)
             putString(AccessibilityBridgeService.KEY_ACTION, action)
             putString(AccessibilityBridgeService.KEY_TEXT, text)
+            putString(AccessibilityBridgeService.KEY_EXPECTED_PACKAGE, expectedPackage)
         }
         return request(AccessibilityBridgeService.CMD_NODE_ACTION, data)
             ?.getBoolean(AccessibilityBridgeService.KEY_RESULT) == true
