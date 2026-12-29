@@ -121,6 +121,10 @@ class GuideActionDispatcher(
             results += "为控制执行范围，本轮最多执行 $MAX_ACTIONS_PER_TURN 项操作。"
         }
 
+        if (results.isEmpty() && envelope.actions.isNotEmpty()) {
+            onProcessSummary("模型返回了无法识别的动作类型；为避免误操作，本轮没有执行。")
+            return "模型返回的操作指令无法识别，本轮没有执行任何操作。请重试。"
+        }
         return buildString {
             if (envelope.message.isNotBlank()) append(envelope.message.trim())
             results.forEach { result ->
@@ -214,7 +218,7 @@ class GuideActionDispatcher(
             .filter { it.label.isNotBlank() }
             .distinctBy { it.packageName }
             .take(MAX_LAUNCHER_CONTEXT_APPS)
-            .joinToString("\n") { target -> "\${target.label} | \${target.packageName}" }
+            .joinToString("\n") { target -> "${target.label} | ${target.packageName}" }
         if (inventory.isBlank()) return userText
         return buildString {
             appendLine("用户原始请求：")
