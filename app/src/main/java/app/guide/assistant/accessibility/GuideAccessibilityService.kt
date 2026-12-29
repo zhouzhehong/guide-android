@@ -357,7 +357,9 @@ class GuideAccessibilityService : AccessibilityService() {
                 } else {
                     AccessibilityNodeInfo.ACTION_CLICK
                 }
-                if (!isProtected(target) && target.performAction(nativeAction)) {
+                if (isProtected(target)) {
+                    false
+                } else if (target.performAction(nativeAction)) {
                     true
                 } else {
                     // Many apps expose a text child inside a clickable row. Match the
