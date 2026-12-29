@@ -75,7 +75,8 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
                 return
             }
 
-            val connected = synchronized(lock) {
+            synchronized(lock) {
+                if (closed) return
                 try {
                     service.linkToDeath(remoteDeathRecipient, 0)
                 } catch (error: RemoteException) {
@@ -90,10 +91,9 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
                 }
 
                 remoteBinder = service
-                Messenger(service).also {
-                    remoteMessenger = it
-                    if (!connectionSignal.isCompleted) connectionSignal.complete(it)
-                }
+                val connected = Messenger(service)
+                remoteMessenger = connected
+                if (!connectionSignal.isCompleted) connectionSignal.complete(connected)
             }
             GuideAccessibilityLifecycleLog.record(
                 appContext,
@@ -115,35 +115,35 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         }
 
         override fun onBindingDied(name: ComponentName?) {
-            val previousBinder = synchronized(lock) {
+            val (previousBinder, shouldUnbind) = synchronized(lock) {
                 val previous = remoteBinder
                 remoteBinder = null
                 remoteMessenger = null
                 val wasBound = isBound
                 isBound = false
                 if (!connectionSignal.isCompleted) connectionSignal.complete(null)
-                previous
+                previous to wasBound
             }
             previousBinder?.let { runCatching { it.unlinkToDeath(remoteDeathRecipient, 0) } }
             GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:binding_died")
-            runCatching { appContext.unbindService(this) }
+            if (shouldUnbind) runCatching { appContext.unbindService(this) }
             failPendingRequests()
             if (!closed) mainHandler.postDelayed({ bind() }, 500L)
         }
 
         override fun onNullBinding(name: ComponentName?) {
-            val previousBinder = synchronized(lock) {
+            val (previousBinder, shouldUnbind) = synchronized(lock) {
                 val previous = remoteBinder
                 remoteBinder = null
                 remoteMessenger = null
                 val wasBound = isBound
                 isBound = false
                 if (!connectionSignal.isCompleted) connectionSignal.complete(null)
-                previous
+                previous to wasBound
             }
             previousBinder?.let { runCatching { it.unlinkToDeath(remoteDeathRecipient, 0) } }
             GuideAccessibilityLifecycleLog.record(appContext, "main:bridge:null_binding")
-            runCatching { appContext.unbindService(this) }
+            if (shouldUnbind) runCatching { appContext.unbindService(this) }
             failPendingRequests()
         }
     }
@@ -202,6 +202,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         timeoutMs: Long = 8_000L
     ): Bundle? {
         val remote = awaitMessenger() ?: return null
+        var sendFailed = false
         val result = withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 val id = nextRequestId.getAndUpdate { if (it == Int.MAX_VALUE) 1 else it + 1 }
@@ -216,6 +217,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
                 try {
                     remote.send(message)
                 } catch (error: RemoteException) {
+                    sendFailed = true
                     pendingRequests.remove(id)
                     GuideAccessibilityLifecycleLog.record(
                         appContext,
@@ -225,7 +227,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
                 }
             }
         }
-        if (result == null) {
+        if (result == null && !sendFailed) {
             GuideAccessibilityLifecycleLog.record(
                 appContext,
                 "main:bridge:request_timeout command=$command timeout_ms=$timeoutMs"
