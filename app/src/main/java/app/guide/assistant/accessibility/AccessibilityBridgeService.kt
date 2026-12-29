@@ -107,8 +107,8 @@ class AccessibilityBridgeService : Service() {
                     putBoolean(
                         KEY_GESTURES_AVAILABLE,
                         service?.serviceInfo?.let { info ->
-                            info.capabilities and
-                                android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES != 0
+                            (info.capabilities and
+                                android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
                         } == true
                     )
                 }
