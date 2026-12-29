@@ -11,10 +11,14 @@ import android.provider.Settings
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -62,7 +70,10 @@ import app.guide.assistant.accessibility.AccessibilityKeepAliveService
 import app.guide.assistant.accessibility.GuideAccessibilityBridgeClient
 import app.guide.assistant.accessibility.GuideAccessibilityLifecycleLog
 import app.guide.assistant.accessibility.GuideAccessibilityService
+import app.guide.assistant.chat.ChatHistoryStore
+import app.guide.assistant.chat.ChatSession
 import app.guide.assistant.model.ModelManagerDialog
+import app.guide.assistant.notify.GuideTaskProgressNotification
 import app.guide.assistant.model.ModelScopeModelInstaller
 import app.guide.assistant.model.MnnLocalEngine
 import app.guide.assistant.model.ThinkStreamProcessor
@@ -78,6 +89,7 @@ import app.guide.assistant.ui.GuideComposer
 import app.guide.assistant.ui.GuideEmptyState
 import app.guide.assistant.ui.GuideInfoDialog
 import app.guide.assistant.ui.GuideMessageItem
+import app.guide.assistant.ui.GuideConversationSidebar
 import app.guide.assistant.ui.ThoughtTimelineItem
 import app.guide.assistant.ui.GuideSettingsScreen
 import app.guide.assistant.ui.GuideTopBar
@@ -86,12 +98,14 @@ import app.guide.assistant.system.ToolExecutionEvent
 import app.guide.assistant.system.ToolEventStatus
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 private val GuideBackground = Color(0xFFFFFFFF)
@@ -300,10 +314,27 @@ private fun GuideRoot(
     var accessibilityConnected by remember { mutableStateOf(false) }
     var manualAccessibilityCheck by remember { mutableIntStateOf(0) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSidebar by rememberSaveable { mutableStateOf(false) }
+    var sidebarSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var sidebarSearchQuery by rememberSaveable { mutableStateOf("") }
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogBody by remember { mutableStateOf("") }
-    var nextMessageId by remember { mutableLongStateOf(1L) }
-    val messages = remember { mutableStateListOf<ConversationMessage>() }
+    val chatHistoryStore = remember { ChatHistoryStore(appContext) }
+    val restoredSessions = remember { chatHistoryStore.load() }
+    val sessions = remember {
+        mutableStateListOf<ChatSession>().apply { addAll(restoredSessions) }
+    }
+    var activeSessionId by rememberSaveable {
+        mutableStateOf(restoredSessions.firstOrNull()?.id.orEmpty())
+    }
+    val restoredActiveMessages = restoredSessions.firstOrNull { it.id == activeSessionId }?.messages.orEmpty()
+    var nextMessageId by rememberSaveable {
+        mutableLongStateOf((restoredSessions.flatMap { it.messages }.maxOfOrNull { it.id } ?: 0L) + 1L)
+    }
+    val messages = remember {
+        mutableStateListOf<ConversationMessage>().apply { addAll(restoredActiveMessages) }
+    }
+    val thinkingExpansion = remember { mutableStateMapOf<Long, Boolean>() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val modelInstaller = remember { ModelScopeModelInstaller(appContext) }
@@ -358,11 +389,47 @@ private fun GuideRoot(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            engineState.value?.close()
-            engineState.value = null
+    fun saveActiveSession() {
+        if (messages.isEmpty()) return
+        if (activeSessionId.isBlank()) activeSessionId = UUID.randomUUID().toString()
+        val firstPrompt = messages.firstOrNull { it.fromUser }?.text.orEmpty()
+        val session = ChatSession(
+            id = activeSessionId,
+            title = firstPrompt.lineSequence().firstOrNull()?.take(42)?.ifBlank { "新对话" } ?: "新对话",
+            updatedAt = System.currentTimeMillis(),
+            messages = messages.toList()
+        )
+        val index = sessions.indexOfFirst { it.id == session.id }
+        if (index >= 0) sessions[index] = session else sessions.add(0, session)
+        sessions.sortByDescending { it.updatedAt }
+        chatHistoryStore.saveDebounced(sessions.toList())
+    }
+
+    fun beginNewChat() {
+        if (generating) return
+        saveActiveSession()
+        messages.clear()
+        thinkingExpansion.clear()
+        activeSessionId = UUID.randomUUID().toString()
+        selectedTab = 0
+        showSidebar = false
+        scope.launch { listState.scrollToItem(0) }
+    }
+
+    fun selectChatSession(sessionId: String) {
+        if (generating || sessionId == activeSessionId) {
+            showSidebar = false
+            return
         }
+        saveActiveSession()
+        val session = sessions.firstOrNull { it.id == sessionId } ?: return
+        activeSessionId = session.id
+        messages.clear()
+        messages.addAll(session.messages)
+        thinkingExpansion.clear()
+        selectedTab = 0
+        showSidebar = false
+        scope.launch { listState.scrollToItem(0) }
     }
 
     fun updateAssistantMessage(
@@ -370,7 +437,14 @@ private fun GuideRoot(
         transform: (ConversationMessage) -> ConversationMessage
     ) {
         val index = messages.indexOfFirst { it.id == messageId }
-        if (index >= 0) messages[index] = transform(messages[index])
+        if (index >= 0) {
+            messages[index] = transform(messages[index])
+            saveActiveSession()
+            val status = messages[index].processSummary
+            if (generating && status.isNotBlank()) {
+                GuideTaskProgressNotification.update(activityContext, status)
+            }
+        }
     }
 
     fun createTimeline(
@@ -381,6 +455,15 @@ private fun GuideRoot(
             add(ThoughtTimelineItem.Thought(thinkingText))
         }
         toolEvents.forEach { add(ThoughtTimelineItem.ToolStep(it)) }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            saveActiveSession()
+            chatHistoryStore.flush()
+            engineState.value?.close()
+            engineState.value = null
+        }
     }
 
     fun appendToolEvent(messageId: Long, event: ToolExecutionEvent) {
@@ -408,6 +491,7 @@ private fun GuideRoot(
         if (userText.isEmpty() || generating || selectedTab != 0) return
 
         stopGenerationRequested.set(false)
+        if (activeSessionId.isBlank()) activeSessionId = UUID.randomUUID().toString()
         input = ""
         while (messages.size > MAX_RETAINED_MESSAGES - 2) {
             messages.removeAt(0)
@@ -425,6 +509,19 @@ private fun GuideRoot(
             )
         )
         generating = true
+        saveActiveSession()
+        GuideTaskProgressNotification.start(activityContext, "正在分析请求…")
+        val glowFinished = CompletableDeferred<Unit>()
+        scope.launch {
+            val started = accessibilityBridgeClient.setTaskGlow(true)
+            if (started) {
+                try {
+                    glowFinished.await()
+                } finally {
+                    accessibilityBridgeClient.setTaskGlow(false)
+                }
+            }
+        }
 
         scope.launch {
             try {
@@ -567,6 +664,9 @@ private fun GuideRoot(
                 engineState.value = null
             } finally {
                 generating = false
+                GuideTaskProgressNotification.stop(activityContext)
+                glowFinished.complete(Unit)
+                saveActiveSession()
                 if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
             }
         }
@@ -607,7 +707,28 @@ private fun GuideRoot(
         return
     }
 
-    Surface(Modifier.fillMaxSize(), color = GuideBackground) {
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val sidebarWidth = (screenWidth * 0.78f).coerceAtMost(420.dp)
+    val drawerOffset by animateDpAsState(
+        targetValue = if (showSidebar) sidebarWidth else 0.dp,
+        animationSpec = spring(stiffness = 430f),
+        label = "guide-sidebar-slide"
+    )
+    BackHandler(showSidebar) { showSidebar = false }
+
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationX = drawerOffset.toPx()
+                val progress = (drawerOffset.value / sidebarWidth.value).coerceIn(0f, 1f)
+                scaleX = 1f - progress * 0.035f
+                scaleY = 1f - progress * 0.02f
+                shape = RoundedCornerShape(26.dp)
+                clip = progress > 0f
+            },
+        color = GuideBackground
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -616,14 +737,11 @@ private fun GuideRoot(
         ) {
             Column(Modifier.fillMaxSize()) {
                 GuideTopBar(
-                    onMenuModel = { showModel = true },
-                    onNewChat = {
-                        if (!generating) {
-                            messages.clear()
-                            selectedTab = 0
-                        }
+                    onOpenSidebar = {
+                        saveActiveSession()
+                        showSidebar = true
                     },
-                    onExportDiagnostics = onExportDiagnostics
+                    title = "指南"
                 )
 
                 if (selectedTab == 0) {
@@ -673,7 +791,13 @@ private fun GuideRoot(
                             verticalArrangement = Arrangement.spacedBy(20.dp)
                         ) {
                             items(messages, key = { it.id }) { message ->
-                                GuideMessageItem(message)
+                                GuideMessageItem(
+                                    message = message,
+                                    thinkingExpanded = thinkingExpansion[message.id] == true,
+                                    onThinkingExpandedChange = { expanded ->
+                                        thinkingExpansion[message.id] = expanded
+                                    }
+                                )
                             }
                         }
                     }
@@ -738,6 +862,46 @@ private fun GuideRoot(
             }
         }
     }
+
+    if (drawerOffset > 0.dp) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.30f))
+                .graphicsLayer { alpha = (drawerOffset.value / sidebarWidth.value).coerceIn(0f, 1f) }
+                .clickable { showSidebar = false }
+        )
+    }
+
+    Box(
+        Modifier
+            .width(sidebarWidth)
+            .fillMaxSize()
+            .graphicsLayer { translationX = (drawerOffset - sidebarWidth).toPx() }
+    ) {
+        GuideConversationSidebar(
+            sessions = sessions,
+            selectedSessionId = activeSessionId,
+            searchOpen = sidebarSearchOpen,
+            searchQuery = sidebarSearchQuery,
+            onSearchQueryChange = { sidebarSearchQuery = it },
+            onSelectSession = ::selectChatSession,
+            onNewChat = {
+                sidebarSearchOpen = false
+                sidebarSearchQuery = ""
+                beginNewChat()
+            },
+            onToggleSearch = {
+                sidebarSearchOpen = !sidebarSearchOpen
+                if (!sidebarSearchOpen) sidebarSearchQuery = ""
+            },
+            onOpenSettings = {
+                selectedTab = 1
+                showSidebar = false
+            }
+        )
+    }
+
 
     if (showModel) {
         ModelManagerDialog(
