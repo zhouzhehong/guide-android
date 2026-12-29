@@ -548,12 +548,7 @@ private fun GuideRoot(
         ) {
             Column(Modifier.fillMaxSize()) {
                 GuideTopBar(
-                    modelLabel = "本地模型",
                     onMenuModel = { showModel = true },
-                    onVoice = {
-                        dialogTitle = "语音输入"
-                        dialogBody = "语音输入尚未开放，当前可以使用文字与指南对话。"
-                    },
                     onNewChat = {
                         if (!generating) {
                             messages.clear()
