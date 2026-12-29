@@ -193,9 +193,9 @@ internal fun GuideEmptyState(
         GuideFluidSurface(
             onClick = { onSuggestion("帮我规划今天的安排") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(22.dp),
             color = GuideWhite,
-            border = BorderStroke(1.dp, GuideLine)
+            border = BorderStroke(0.75.dp, GuideLine)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
@@ -268,7 +268,7 @@ internal fun GuideComposer(
                         modifier = Modifier.size(32.dp),
                         shape = CircleShape,
                         color = GuideWhite,
-                        border = BorderStroke(1.dp, GuideLine),
+                        border = BorderStroke(0.75.dp, GuideLine),
                         shadowElevation = 1.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -280,7 +280,7 @@ internal fun GuideComposer(
                         onClick = onModel,
                         shape = RoundedCornerShape(18.dp),
                         color = GuideWhite,
-                        border = BorderStroke(1.dp, GuideLine),
+                        border = BorderStroke(0.75.dp, GuideLine),
                         shadowElevation = 1.dp
                     ) {
                         Text(
@@ -296,7 +296,7 @@ internal fun GuideComposer(
                         modifier = Modifier.size(32.dp),
                         shape = CircleShape,
                         color = GuideWhite,
-                        border = BorderStroke(1.dp, GuideLine),
+                        border = BorderStroke(0.75.dp, GuideLine),
                         shadowElevation = 1.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -610,7 +610,7 @@ private fun SettingsRow(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = GuideWhite,
-        border = BorderStroke(1.dp, GuideLine),
+        border = BorderStroke(0.75.dp, GuideLine),
         shadowElevation = 1.dp
     ) {
         Row(
@@ -630,7 +630,7 @@ private fun SettingsRow(
 private fun GuideFluidSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(18.dp),
     color: Color = GuideWhite,
     border: BorderStroke? = BorderStroke(0.75.dp, GuideLine),
     shadowElevation: Dp = 1.dp,
@@ -708,7 +708,7 @@ internal fun GuideInfoDialog(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(16.dp),
                 color = GuideWhite,
-                border = BorderStroke(1.dp, GuideLine),
+                border = BorderStroke(0.75.dp, GuideLine),
                 shadowElevation = 1.dp
             ) {
                 Text(
