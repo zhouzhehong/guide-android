@@ -428,6 +428,7 @@ private fun GuideRoot(
         saveActiveSession()
         messages.clear()
         thinkingExpansion.clear()
+        input = ""
         activeSessionId = UUID.randomUUID().toString()
         selectedTab = 0
         showSidebar = false
@@ -445,6 +446,7 @@ private fun GuideRoot(
         messages.clear()
         messages.addAll(session.messages)
         thinkingExpansion.clear()
+        input = ""
         selectedTab = 0
         showSidebar = false
         scope.launch { listState.scrollToItem(0) }
