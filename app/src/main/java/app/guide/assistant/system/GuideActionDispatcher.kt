@@ -236,7 +236,7 @@ class GuideActionDispatcher(
             }
         }
 
-        val inventory = targets.joinToString("\\n") { target ->
+        val inventory = targets.joinToString("\n") { target ->
             "${target.label} | ${target.packageName}"
         }
         val smallInventoryHint = if (targets.size < 5) {
@@ -357,7 +357,7 @@ class GuideActionDispatcher(
                 append("没有找到名为“")
                 append(appName)
                 append("”的可启动桌面应用。")
-                if (inventoryWarning.isNotBlank()) append("\\n").append(inventoryWarning)
+                if (inventoryWarning.isNotBlank()) append("\n").append(inventoryWarning)
             }
         }
         if (matches.size > 1) {
@@ -367,7 +367,7 @@ class GuideActionDispatcher(
                 append("”匹配到多个应用，请选择：")
                 append(matches.take(8).joinToString("；") { "${it.label}（${it.packageName}）" })
                 append("。")
-                if (inventoryWarning.isNotBlank()) append("\\n").append(inventoryWarning)
+                if (inventoryWarning.isNotBlank()) append("\n").append(inventoryWarning)
             }
         }
 
@@ -394,7 +394,7 @@ class GuideActionDispatcher(
                 append("已请求 Android 启动：")
                 append(target.label)
                 append("。")
-                if (inventoryWarning.isNotBlank()) append("\\n").append(inventoryWarning)
+                if (inventoryWarning.isNotBlank()) append("\n").append(inventoryWarning)
             }
         } catch (error: Exception) {
             val reasonCode = when (error) {
