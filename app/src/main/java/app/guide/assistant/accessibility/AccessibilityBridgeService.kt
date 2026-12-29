@@ -146,7 +146,8 @@ class AccessibilityBridgeService : Service() {
                 message,
                 service?.performTap(
                     message.data.getFloat(KEY_X, -1f),
-                    message.data.getFloat(KEY_Y, -1f)
+                    message.data.getFloat(KEY_Y, -1f),
+                    message.data.getString(KEY_EXPECTED_PACKAGE)
                 ) == true
             )
 
@@ -158,7 +159,8 @@ class AccessibilityBridgeService : Service() {
                     message.data.getFloat(KEY_START_Y, -1f),
                     message.data.getFloat(KEY_END_X, -1f),
                     message.data.getFloat(KEY_END_Y, -1f),
-                    message.data.getLong(KEY_DURATION, 400L)
+                    message.data.getLong(KEY_DURATION, 400L),
+                    message.data.getString(KEY_EXPECTED_PACKAGE)
                 ) == true
             )
 
