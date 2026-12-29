@@ -506,6 +506,6 @@ Java_app_guide_assistant_model_MnnNative_nativeGenerateWithImage(
     session->messages.emplace_back(
         "user", "User requested an operation that required a temporary screen screenshot: " + task
     );
-    session->messages.emplace_back("assistant", answer);
-    return toJava(env, answer);
+    session->messages.emplace_back("assistant", removeThinkTextForHistory(answer));
+    return toJavaUtf8(env, answer);
 }
