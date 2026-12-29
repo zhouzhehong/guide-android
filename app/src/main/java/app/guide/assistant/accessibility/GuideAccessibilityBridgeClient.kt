@@ -13,6 +13,7 @@ import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -457,19 +458,28 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
                     val output = WipingPipeOutputStream()
                     try {
                         val buffer = ByteArray(8 * 1024)
-                        var total = 0
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > maxBytes) throw IOException("Accessibility payload exceeds its size limit.")
-                            output.write(buffer, 0, count)
+                        var totalBytes = 0L
+                        try {
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                totalBytes += count.toLong()
+                                if (totalBytes > maxBytes.toLong()) {
+                                    throw IOException("Accessibility payload exceeds its size limit.")
+                                }
+                                output.write(buffer, 0, count)
+                            }
+                            output.copyAndWipe()
+                        } finally {
+                            buffer.fill(0)
                         }
-                        output.copyAndWipe()
                     } finally {
                         output.close()
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                runCatching { descriptor.close() }
+                throw cancelled
             } catch (_: Exception) {
                 runCatching { descriptor.close() }
                 null
