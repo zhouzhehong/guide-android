@@ -184,7 +184,8 @@ fun ModelManagerDialog(onDismiss: () -> Unit, onModelDeleting: () -> Unit = {}) 
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
-                }            }
+                }
+            }
         },
         confirmButton = {
             if (!installed && !checking) {
