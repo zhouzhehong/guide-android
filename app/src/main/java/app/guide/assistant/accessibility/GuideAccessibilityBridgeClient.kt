@@ -297,10 +297,7 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
     }
 
     suspend fun getStatus(): Status? {
-        val data = request(
-            AccessibilityBridgeService.CMD_STATUS,
-            timeoutMs = 1_000L
-        ) ?: return null
+        val data = request(AccessibilityBridgeService.CMD_STATUS) ?: return null
         return Status(
             connected = data.getBoolean(AccessibilityBridgeService.KEY_CONNECTED),
             servicePid = data.getInt(AccessibilityBridgeService.KEY_SERVICE_PID, -1)
