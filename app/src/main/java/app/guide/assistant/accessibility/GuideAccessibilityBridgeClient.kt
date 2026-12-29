@@ -33,8 +33,6 @@ import kotlinx.coroutines.CancellableContinuation
  */
 class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
     private companion object {
-        // Binding can involve cold-starting :a11y. Keep the original Android lifecycle budget.
-        const val BIND_TIMEOUT_MS = 5_000L
         // A client timeout stops waiting; it does not revoke a Message already accepted remotely.
         // Preserve enough time for system-mediated actions on a busy device.
         const val CONTROL_REQUEST_TIMEOUT_MS = 8_000L
@@ -274,45 +272,11 @@ class GuideAccessibilityBridgeClient(context: Context) : AutoCloseable {
         remoteMessenger?.let { return it }
         withContext(Dispatchers.Main.immediate) { bind() }
         val signal = synchronized(lock) { connectionSignal }
-        val connected = withTimeoutOrNull(BIND_TIMEOUT_MS) { signal.await() }
-        if (connected != null) return connected
-        if (signal.isCompleted) return remoteMessenger
 
-        return withContext(Dispatchers.Main.immediate) {
-            val expiredBinding = synchronized(lock) {
-                if (connectionSignal !== signal || remoteMessenger != null) {
-                    null
-                } else {
-                    val binder = remoteBinder
-                    val recipient = remoteDeathRecipient
-                    val wasBound = isBound
-                    isBound = false
-                    remoteBinder = null
-                    remoteDeathRecipient = null
-                    remoteMessenger = null
-                    val previousSignal = connectionSignal
-                    connectionSignal = CompletableDeferred()
-                    Triple(wasBound, binder, recipient) to previousSignal
-                }
-            }
-
-            if (expiredBinding != null) {
-                val (binding, previousSignal) = expiredBinding
-                val (shouldUnbind, binder, recipient) = binding
-                previousSignal.complete(null)
-                if (binder != null && recipient != null) {
-                    runCatching { binder.unlinkToDeath(recipient, 0) }
-                }
-                if (shouldUnbind) {
-                    runCatching { appContext.unbindService(serviceConnection) }
-                }
-                GuideAccessibilityLifecycleLog.record(
-                    appContext,
-                    "main:bridge:bind_timeout_ms=${BIND_TIMEOUT_MS} binding_released=true"
-                )
-            }
-            remoteMessenger
-        }
+        // Do not time out and tear down a valid Android service bind. The OS owns the
+        // connection lifecycle; wait for onServiceConnected/onNullBinding/onBindingDied.
+        // This lets a delayed system/OEM process start complete without an app-imposed cutoff.
+        return signal.await() ?: remoteMessenger
     }
 
     private suspend fun request(
