@@ -474,7 +474,7 @@ class GuideAccessibilityService : AccessibilityService() {
             var completed = false
             val accepted = dispatchGesture(
                 gesture,
-                object : GestureResultCallback() {
+                object : AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         completed = true
                         latch.countDown()
